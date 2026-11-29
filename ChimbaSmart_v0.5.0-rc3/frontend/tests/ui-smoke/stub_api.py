@@ -3,7 +3,7 @@ import json, sys, time, uuid, threading
 from flask import Flask, request, jsonify, send_from_directory, make_response
 FRONT = sys.argv[1]; PORT = int(sys.argv[2])
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
-       "connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+       "connect-src 'self' https:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 app = Flask(__name__)
 STATE = {'access': set(), 'refresh': {}, 'records': [], 'refresh_calls': 0, 'jobs': {}, 'force_401': 0, 'log': []}
 LOCK = threading.Lock()

@@ -170,7 +170,7 @@ def utc_aware(value:datetime|None)->datetime|None:
 
 STATIC_PATHS={'/','/index.html','/app.js','/field-workflows.js','/capacitor-bridge.js','/style.css','/manifest.json','/icon.svg','/sw.js','/icon-192.png','/icon-512.png','/icon-maskable-512.png'}
 CSP=("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
-     "connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+     "connect-src 'self' https:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 @app.middleware('http')
 async def security_middleware(request:Request, call_next):
     request_id=request.headers.get('x-request-id') or str(uuid.uuid4())

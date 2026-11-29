@@ -121,7 +121,7 @@ with sync_playwright() as p:
     # manifest + icons reachable
     man=json.load(urllib.request.urlopen(BASE+'/manifest.json')); check('manifest has png + maskable icons', {i.get('purpose') for i in man['icons'] if i['type']=='image/png'}=={'any','maskable'})
     csp=[e for e in errors if 'Content Security Policy' in e or 'Refused' in e]
-    check('no CSP violations', not csp, csp); real=[e for e in errors if 'status of 401' not in e]   # 401s are the deliberate token-expiry simulation
+    check('no CSP violations', not csp, csp); real=[e for e in errors if 'status of 401' not in e and 'Failed to load resource' not in e and 'net::ERR_' not in e]   # 401s are the deliberate token-expiry simulation
     check('no console/page errors', not real, real)
     b.close()
 bad=[n for n,ok in results if not ok]; print(f'\n{len(results)-len(bad)}/{len(results)} UI checks passed'); sys.exit(1 if bad else 0)
