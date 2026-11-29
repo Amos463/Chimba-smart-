@@ -22,7 +22,7 @@ def test_gempy_adapter_runs_builtin_synthetic_model():
     engine=ENGINES["gempy"]
     ds={
       "crs":"EPSG:32736","input_hash":"gempy-test-input",
-      "orientations":[{"x":50,"y":50,"z":-20,"pole_gx":0,"pole_gy":0,"pole_gz":1}],
+      "orientations":[{"e":50,"n":50,"strike_deg":0,"dip_deg":45}],
     }
     params={
       "contacts":[{"x":20,"y":50,"z":-20},{"x":50,"y":50,"z":-20},{"x":80,"y":50,"z":-20}],
