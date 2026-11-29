@@ -1,0 +1,9 @@
+# Automatic HTTPS (Let's Encrypt). Set DOMAIN in .env to a DNS name that points at this server,
+# and open ports 80 and 443. Start with:  docker compose --profile https up -d
+{$DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 12MB
+	}
+	reverse_proxy api:8000
+}

@@ -1,0 +1,25 @@
+CHIMBASMART v0.5.0-rc3 — CODESPACES HANDOFF
+
+1. Extract ZIP into a clean Codespace workspace.
+2. Run the single full command from repository root: `chmod +x RUN_CHIMBASMART_CODESPACES.sh && ./RUN_CHIMBASMART_CODESPACES.sh` (it installs Python 3.12 backend + scientific engines, tests, migrations, Docker engine image when available, Capacitor sync and local APK/AAB build when Android SDK + Java 21 exist).
+3. Do not continue if Python compile, full pytest with real bcrypt, scientific engine tests, JavaScript syntax, or fresh SQLite migration fails.
+4. The full command installs PyKrige, GemPy, LoopStructural and pyGIMLi; inspect the exact installed versions and engine test output.
+5. For PostgreSQL/PostGIS migration test, point TEST_POSTGRES_URL at a disposable PostGIS database, then run:
+   cd backend && TEST_POSTGRES_URL='postgresql+psycopg://...' python -m pytest tests/test_postgres_postgis.py -q
+6. For browser IndexedDB storage smoke test, serve frontend/ on the same origin and open /tests/offline_storage_smoke.html.
+7. Inspect QA/QC failures, sample-type filtering, report output, image upload and offline queue on a real Android browser before pilot.
+8. Run `python -m pytest tests/test_resource_estimation.py -q` and inspect `docs/RESOURCE_BLOCK_MODEL.md`; verify desurvey, downhole compositing, 3-D IDW and optional 3-D ordinary-kriging blocks, plus the explicit scientific limitations.
+9. Exercise the PWA drillhole capture on two devices: collar, 0 m survey, end-of-hole survey, assay/lithology intervals, offline restart, then sync.
+10. Confirm resource_block_model jobs are consumed by the isolated engine worker and survive worker restart.
+11. Run the expanded Playwright scenario in `frontend/e2e/pwa.spec.cjs`; it now exercises offline drillhole capture and the 3-D block model workflow.
+12. Configure SMTP secrets and recovery email addresses, then test password reset end-to-end without exposing tokens in logs.
+
+IMPORTANT LIMITATIONS
+- PWA is the implemented field client; Flutter remains a skeleton.
+- Offline plot is a projected coordinate plot, not offline basemap, GIS layer manager or license-boundary viewer.
+- Basic blank/standard/duplicate QA checks are not a laboratory QA certification system.
+- Access tokens default to 15 minutes and refresh sessions default to 7 days. Production login/password-reset rate limiting now requires Redis; test refresh rotation, revocation and Redis recovery.
+- PyKrige is pinned in the backend requirements; 3-D ordinary kriging still needs Codespaces runtime/reference-data acceptance.
+- The new resource_block_model supports exploratory 3-D IDW and optional 3-D ordinary kriging; no formal resource classification, complete variography/anisotropy study, 3-D orebody wireframe constraints, downhole QA/QC integration or competent-person sign-off is implemented.
+- GemPy, LoopStructural and pyGIMLi adapters are installed in the isolated engine-worker image; the new GemPy mesh extraction and LoopStructural surface export require runtime acceptance. PyGSLIB remains blocked by Python/native-runtime and mixed-license issues.
+- Never market outputs as mineral resource/reserve estimates or JORC/NI 43-101 reports.

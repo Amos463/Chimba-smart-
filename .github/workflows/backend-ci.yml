@@ -3,17 +3,19 @@ name: Backend CI
 on:
   push:
     paths:
-      - "ChimbaSmart_v0.5.0-rc1/backend/**"
-      - "ChimbaSmart_v0.5.0-rc1/frontend/**"
-      - "ChimbaSmart_v0.5.0-rc1/scripts/**"
-      - "ChimbaSmart_v0.5.0-rc1/docker-compose.yml"
+      - "ChimbaSmart_v0.5.0-rc3/backend/**"
+      - "ChimbaSmart_v0.5.0-rc3/frontend/**"
+      - "ChimbaSmart_v0.5.0-rc3/scripts/**"
+      - "ChimbaSmart_v0.5.0-rc3/docker-compose.yml"
+      - "ChimbaSmart_v0.5.0-rc3/deploy/**"
       - ".github/workflows/backend-ci.yml"
   pull_request:
     paths:
-      - "ChimbaSmart_v0.5.0-rc1/backend/**"
-      - "ChimbaSmart_v0.5.0-rc1/frontend/**"
-      - "ChimbaSmart_v0.5.0-rc1/scripts/**"
-      - "ChimbaSmart_v0.5.0-rc1/docker-compose.yml"
+      - "ChimbaSmart_v0.5.0-rc3/backend/**"
+      - "ChimbaSmart_v0.5.0-rc3/frontend/**"
+      - "ChimbaSmart_v0.5.0-rc3/scripts/**"
+      - "ChimbaSmart_v0.5.0-rc3/docker-compose.yml"
+      - "ChimbaSmart_v0.5.0-rc3/deploy/**"
       - ".github/workflows/backend-ci.yml"
   workflow_dispatch:
 
@@ -65,14 +67,14 @@ jobs:
       - name: Install backend dependencies and audit tool
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r ChimbaSmart_v0.5.0-rc1/backend/requirements.txt pip-audit
+          python -m pip install -r ChimbaSmart_v0.5.0-rc3/backend/requirements.txt pip-audit
       - name: Python syntax
-        run: python -m compileall -q ChimbaSmart_v0.5.0-rc1/backend/app ChimbaSmart_v0.5.0-rc1/backend/migrations ChimbaSmart_v0.5.0-rc1/backend/tests
+        run: python -m compileall -q ChimbaSmart_v0.5.0-rc3/backend/app ChimbaSmart_v0.5.0-rc3/backend/migrations ChimbaSmart_v0.5.0-rc3/backend/tests
       - name: Backend, Redis and PostGIS integration tests
-        working-directory: ChimbaSmart_v0.5.0-rc1/backend
+        working-directory: ChimbaSmart_v0.5.0-rc3/backend
         run: python -m pytest -q
       - name: Fresh SQLite migration and metadata check
-        working-directory: ChimbaSmart_v0.5.0-rc1/backend
+        working-directory: ChimbaSmart_v0.5.0-rc3/backend
         env:
           DATABASE_URL: sqlite:///./ci_migration.db
           AUTO_CREATE_TABLES: "0"
@@ -80,7 +82,7 @@ jobs:
           alembic upgrade head
           alembic check
       - name: Upgrade from 0008 preserves existing user
-        working-directory: ChimbaSmart_v0.5.0-rc1/backend
+        working-directory: ChimbaSmart_v0.5.0-rc3/backend
         run: |
           export DATABASE_URL=sqlite:////tmp/chimbasmart-upgrade-test.db
           export AUTO_CREATE_TABLES=0
@@ -105,15 +107,41 @@ jobs:
           assert connection.execute(
               "SELECT name FROM sqlite_master WHERE type='table' AND name='qa_waivers'"
           ).fetchone() == ('qa_waivers',)
+          assert connection.execute(
+              "SELECT email FROM users WHERE id='test-only-user-id'"
+          ).fetchone() == (None,)
           connection.close()
           PY
       - name: Frontend JavaScript syntax
         run: |
-          node --check ChimbaSmart_v0.5.0-rc1/frontend/app.js
-          node --check ChimbaSmart_v0.5.0-rc1/frontend/field-workflows.js
-          node --check ChimbaSmart_v0.5.0-rc1/frontend/sw.js
+          node --check ChimbaSmart_v0.5.0-rc3/frontend/app.js
+          node --check ChimbaSmart_v0.5.0-rc3/frontend/field-workflows.js
+          node --check ChimbaSmart_v0.5.0-rc3/frontend/sw.js
+          node --check ChimbaSmart_v0.5.0-rc3/frontend/capacitor-bridge.js
+      - name: Docker Compose configuration (default and HTTPS profile)
+        working-directory: ChimbaSmart_v0.5.0-rc3
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+          JWT_SECRET: ci-only-jwt-secret-0123456789abcdefghij
+          DOMAIN: chimba.example.org
+        run: |
+          docker compose config --quiet
+          docker compose --profile https config --quiet
       - name: Dependency vulnerability audit
-        run: pip-audit -r ChimbaSmart_v0.5.0-rc1/backend/requirements.txt
+        run: pip-audit -r ChimbaSmart_v0.5.0-rc3/backend/requirements.txt
+  pwa-ui-smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Flask stub and Chromium
+        run: |
+          python -m pip install --upgrade pip flask playwright
+          python -m playwright install --with-deps chromium
+      - name: PWA UI smoke (GPS, drillhole validation, token refresh race, service worker, offline sync, CSP)
+        run: python ChimbaSmart_v0.5.0-rc3/frontend/tests/ui-smoke/test_ui.py
   pwa-e2e:
     runs-on: ubuntu-24.04
     env:
@@ -134,7 +162,7 @@ jobs:
       - name: Install backend and browser test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r ChimbaSmart_v0.5.0-rc1/backend/requirements.txt
+          python -m pip install -r ChimbaSmart_v0.5.0-rc3/backend/requirements.txt
           mkdir -p "$RUNNER_TEMP/chimba-playwright"
           cd "$RUNNER_TEMP/chimba-playwright"
           npm init -y
@@ -144,7 +172,7 @@ jobs:
         run: |
           set -eu
           mkdir -p "$ATTACHMENTS_DIR"
-          cd ChimbaSmart_v0.5.0-rc1/backend
+          cd ChimbaSmart_v0.5.0-rc3/backend
           python -m app.cli create-user "$E2E_USER" "$E2E_PASSWORD" --role admin
           uvicorn app.main:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/pwa-api.log" 2>&1 &
           api_pid=$!
@@ -157,7 +185,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           NODE_PATH="$RUNNER_TEMP/chimba-playwright/node_modules" \
             "$RUNNER_TEMP/chimba-playwright/node_modules/.bin/playwright" \
-            test ChimbaSmart_v0.5.0-rc1/frontend/e2e/pwa.spec.cjs --workers=1 --reporter=list
+            test ChimbaSmart_v0.5.0-rc3/frontend/e2e/pwa.spec.cjs --workers=1 --reporter=list
       - name: Upload Playwright failure context
         if: always()
         uses: actions/upload-artifact@v4
