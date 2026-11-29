@@ -45,6 +45,13 @@ jobs:
       - name: Stage PWA and synchronize Android shell
         working-directory: ChimbaSmart_v0.5.0-rc3/mobile/capacitor
         run: npm run cap:sync
+      - name: Ensure Gradle wrapper is executable
+        working-directory: ChimbaSmart_v0.5.0-rc3/mobile/capacitor/android
+        run: |
+          chmod +x gradlew
+          test -x gradlew
+          ./gradlew --version
+
       - name: Build debug and testing-signed release artifacts
         working-directory: ChimbaSmart_v0.5.0-rc3/mobile/capacitor/android
         run: ./gradlew --no-daemon assembleDebug assembleRelease bundleRelease
