@@ -61,7 +61,7 @@ def layered_dataset(grid=3, rows=2, spacing=60.0):
 @case("resource_block_model IDW (known geometry)")
 def check_idw():
     ds = layered_dataset()
-    r = estimate_blocks(ds, {"domain": "ORE", "composite_length_m": 5, "block_size_m": 20, "search_radius_m": 90})
+    r = estimate_blocks(ds, {"domain": "ORE", "composite_length_m": 5, "block_size_m": 20, "search_radius_m": 90, "density_by_lithology": {"ORE": 2.85}})
     z = [b["z"] for b in r["blocks"]]
     assert r["block_count_estimated"] > 0 and r["above_cutoff"]["tonnes"] > 0
     assert min(z) < 500.0 and max(z) < 500.0, "ore blocks must lie BELOW the collar elevation"
@@ -85,7 +85,7 @@ def check_resource_quality_diagnostics():
 @case("resource_block_model 3-D ordinary kriging (PyKrige)")
 def check_ok3d():
     ds = layered_dataset()
-    r = estimate_blocks(ds, {"domain": "ORE", "composite_length_m": 10, "block_size_m": 30, "search_radius_m": 120, "estimation_method": "ordinary_kriging_3d"})
+    r = estimate_blocks(ds, {"domain": "ORE", "composite_length_m": 10, "block_size_m": 30, "search_radius_m": 120, "estimation_method": "ordinary_kriging_3d", "density_by_lithology": {"ORE": 2.85}})
     assert r["block_count_estimated"] > 0 and all("kriging_variance" in b for b in r["blocks"])
     return f"{r['block_count_estimated']} blocks, variogram params {r['fitted_variogram_parameters']}"
 
@@ -95,7 +95,7 @@ def check_dip_convention():
     a = layered_dataset(); b = layered_dataset()
     for row in a["surveys"]: row["dip_deg"] = 70.0; row["azimuth_deg"] = 45.0
     for row in b["surveys"]: row["dip_deg"] = -70.0; row["azimuth_deg"] = 45.0
-    params = {"domain": "ORE", "composite_length_m": 10, "block_size_m": 30, "search_radius_m": 120}
+    params = {"domain": "ORE", "composite_length_m": 10, "block_size_m": 30, "search_radius_m": 120, "density_by_lithology": {"ORE": 2.85}}
     ra = estimate_blocks(a, {**params, "dip_convention": "down_positive"}); rb = estimate_blocks(b, {**params, "dip_convention": "down_negative"})
     assert ra["above_cutoff"]["tonnes"] == rb["above_cutoff"]["tonnes"]
     try:
