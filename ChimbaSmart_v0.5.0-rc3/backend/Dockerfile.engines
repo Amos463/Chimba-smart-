@@ -1,0 +1,17 @@
+FROM python:3.12-slim
+RUN apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 10001 chimba \
+    && mkdir -p /app/data/attachments && chown -R chimba:chimba /app
+WORKDIR /app
+COPY backend/requirements.txt .
+COPY backend/requirements-open-source-engines.txt .
+RUN pip install --no-cache-dir -r requirements.txt -r requirements-open-source-engines.txt && pip check
+COPY --chown=chimba:chimba backend/app ./app
+COPY --chown=chimba:chimba backend/migrations ./migrations
+COPY --chown=chimba:chimba backend/alembic.ini .
+COPY --chown=chimba:chimba frontend ./frontend
+COPY --chown=chimba:chimba scripts/verify_engines.py ./scripts/verify_engines.py
+USER chimba
+ENV PYTHONUNBUFFERED=1 MPLBACKEND=Agg
+CMD ["sh","-c","rq worker chimbasmart-engines --url \"$REDIS_URL\""]

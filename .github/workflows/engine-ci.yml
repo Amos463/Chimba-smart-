@@ -6,19 +6,23 @@ on:
     - cron: "23 4 * * 1"
   push:
     paths:
-      - "ChimbaSmart_v0.5.0-rc1/backend/app/engines/**"
-      - "ChimbaSmart_v0.5.0-rc1/backend/requirements*.txt"
-      - "ChimbaSmart_v0.5.0-rc1/backend/Dockerfile.engines"
-      - "ChimbaSmart_v0.5.0-rc1/backend/tests/test_optional_engines.py"
-      - "ChimbaSmart_v0.5.0-rc1/docker-compose.yml"
+      - "ChimbaSmart_v0.5.0-rc3/backend/app/engines/**"
+      - "ChimbaSmart_v0.5.0-rc3/backend/requirements*.txt"
+      - "ChimbaSmart_v0.5.0-rc3/backend/Dockerfile.engines"
+      - "ChimbaSmart_v0.5.0-rc3/backend/tests/test_optional_engines.py"
+      - "ChimbaSmart_v0.5.0-rc3/backend/tests/test_resource_estimation.py"
+      - "ChimbaSmart_v0.5.0-rc3/scripts/verify_engines.py"
+      - "ChimbaSmart_v0.5.0-rc3/docker-compose.yml"
       - ".github/workflows/engine-ci.yml"
   pull_request:
     paths:
-      - "ChimbaSmart_v0.5.0-rc1/backend/app/engines/**"
-      - "ChimbaSmart_v0.5.0-rc1/backend/requirements*.txt"
-      - "ChimbaSmart_v0.5.0-rc1/backend/Dockerfile.engines"
-      - "ChimbaSmart_v0.5.0-rc1/backend/tests/test_optional_engines.py"
-      - "ChimbaSmart_v0.5.0-rc1/docker-compose.yml"
+      - "ChimbaSmart_v0.5.0-rc3/backend/app/engines/**"
+      - "ChimbaSmart_v0.5.0-rc3/backend/requirements*.txt"
+      - "ChimbaSmart_v0.5.0-rc3/backend/Dockerfile.engines"
+      - "ChimbaSmart_v0.5.0-rc3/backend/tests/test_optional_engines.py"
+      - "ChimbaSmart_v0.5.0-rc3/backend/tests/test_resource_estimation.py"
+      - "ChimbaSmart_v0.5.0-rc3/scripts/verify_engines.py"
+      - "ChimbaSmart_v0.5.0-rc3/docker-compose.yml"
       - ".github/workflows/engine-ci.yml"
 
 permissions:
@@ -39,19 +43,30 @@ jobs:
       - name: Install isolated scientific adapter environment
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r ChimbaSmart_v0.5.0-rc1/backend/requirements.txt -r ChimbaSmart_v0.5.0-rc1/backend/requirements-open-source-engines.txt
+          python -m pip install -r ChimbaSmart_v0.5.0-rc3/backend/requirements.txt -r ChimbaSmart_v0.5.0-rc3/backend/requirements-open-source-engines.txt
       - name: Synthetic engine runtime tests
-        working-directory: ChimbaSmart_v0.5.0-rc1/backend
-        run: python -m pytest -q tests/test_optional_engines.py
+        working-directory: ChimbaSmart_v0.5.0-rc3/backend
+        run: python -m pytest -q tests/test_optional_engines.py tests/test_resource_estimation.py
+      - name: Real-library engine acceptance (GemPy drillhole path, kriging, LoopStructural, pyGIMLi)
+        working-directory: ChimbaSmart_v0.5.0-rc3/backend
+        run: python ../scripts/verify_engines.py --require-all
+      - name: Upload engine verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-verification-report-${{ github.run_number }}
+          path: ChimbaSmart_v0.5.0-rc3/backend/engine-verification-report.json
+          retention-days: 30
+          if-no-files-found: ignore
       - name: Engine registry status
-        working-directory: ChimbaSmart_v0.5.0-rc1/backend
+        working-directory: ChimbaSmart_v0.5.0-rc3/backend
         run: |
           python - <<'PY'
           from app.engines import ENGINES
           for name, engine in ENGINES.items():
               print(f"{name}: adapter_ready={engine.adapter_ready}, library_installed={engine.library_installed}, version={engine.version}")
-          assert all(ENGINES[name].adapter_ready for name in ("gempy", "loopstructural", "pygimli"))
+          assert all(ENGINES[name].adapter_ready for name in ("gempy", "loopstructural", "pygimli", "resource_block_model"))
           assert not ENGINES["pygslib"].library_installed
           PY
       - name: Build isolated engine worker image
-        run: docker build --file ChimbaSmart_v0.5.0-rc1/backend/Dockerfile.engines --tag chimbasmart-engine-worker:ci ChimbaSmart_v0.5.0-rc1
+        run: docker build --file ChimbaSmart_v0.5.0-rc3/backend/Dockerfile.engines --tag chimbasmart-engine-worker:ci ChimbaSmart_v0.5.0-rc3

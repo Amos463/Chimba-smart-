@@ -3,13 +3,13 @@ name: Flutter web and PWA checks
 on:
   push:
     paths:
-      - "ChimbaSmart_v0.5.0-rc1/mobile/**"
-      - "ChimbaSmart_v0.5.0-rc1/frontend/**"
+      - "ChimbaSmart_v0.5.0-rc3/mobile/**"
+      - "ChimbaSmart_v0.5.0-rc3/frontend/**"
       - ".github/workflows/web-build.yml"
   pull_request:
     paths:
-      - "ChimbaSmart_v0.5.0-rc1/mobile/**"
-      - "ChimbaSmart_v0.5.0-rc1/frontend/**"
+      - "ChimbaSmart_v0.5.0-rc3/mobile/**"
+      - "ChimbaSmart_v0.5.0-rc3/frontend/**"
       - ".github/workflows/web-build.yml"
   workflow_dispatch:
 
@@ -34,11 +34,11 @@ jobs:
           channel: stable
       - name: PWA JavaScript syntax
         run: |
-          node --check ChimbaSmart_v0.5.0-rc1/frontend/app.js
-          node --check ChimbaSmart_v0.5.0-rc1/frontend/field-workflows.js
-          node --check ChimbaSmart_v0.5.0-rc1/frontend/sw.js
+          node --check ChimbaSmart_v0.5.0-rc3/frontend/app.js
+          node --check ChimbaSmart_v0.5.0-rc3/frontend/field-workflows.js
+          node --check ChimbaSmart_v0.5.0-rc3/frontend/sw.js
       - name: Build Flutter web
-        working-directory: ChimbaSmart_v0.5.0-rc1/mobile
+        working-directory: ChimbaSmart_v0.5.0-rc3/mobile
         run: |
           flutter pub get
           flutter analyze
@@ -48,6 +48,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: chimbasmart-web-${{ github.run_number }}
-          path: ChimbaSmart_v0.5.0-rc1/mobile/build/web/
+          path: ChimbaSmart_v0.5.0-rc3/mobile/build/web/
           retention-days: 7
           if-no-files-found: error
