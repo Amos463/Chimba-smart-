@@ -556,6 +556,8 @@ document.addEventListener('chimba-ready',async()=>{
   });
   $('#saveSurvey').addEventListener('click',async()=>{
     try{
+      const rawDepth=$('#surveyDepth').value;
+      $('#drillholeMessage').textContent='Inahifadhi…';
       const hole=$('#surveyHole').value.trim().toUpperCase(),depth=Number($('#surveyDepth').value),azimuth=Number($('#surveyAzimuth').value),dip=Number($('#surveyDip').value);
       if(!hole||![depth,azimuth,dip].every(Number.isFinite))throw new Error('Jaza namba ya shimo, depth, azimuth na dip.');
       if(depth<0||azimuth<0||azimuth>360||dip< -90||dip>90)throw new Error('Survey values ziko nje ya mipaka.');
@@ -564,7 +566,7 @@ document.addEventListener('chimba-ready',async()=>{
       if(collar&&depth>Number(collar.depth_m)+1e-6)throw new Error(`Depth ${depth} m inazidi urefu wa shimo (${collar.depth_m} m).`);
       if((await knownPayloads('survey')).some(x=>String(x.hole_id).toUpperCase()===hole&&Math.abs(Number(x.depth_m)-depth)<1e-6))throw new Error('Survey ya kina hicho tayari ipo kwa shimo hili.');
       await queueDrillholeRecord('survey',{hole_id:hole,depth_m:depth,azimuth_deg:azimuth,dip_deg:dip});
-      $('#intervalHole').value=hole;$('#surveyDepth').value='';
+      $('#intervalHole').value=hole;if($('#surveyDepth').value===rawDepth)$('#surveyDepth').value='';
     }catch(error){$('#drillholeMessage').textContent=error.message}
   });
   $('#intervalKind').addEventListener('change',()=>{
@@ -572,6 +574,8 @@ document.addEventListener('chimba-ready',async()=>{
   });
   $('#saveInterval').addEventListener('click',async()=>{
     try{
+      const rawFrom=$('#intervalFrom').value,rawTo=$('#intervalTo').value;
+      $('#drillholeMessage').textContent='Inahifadhi…';
       const hole=$('#intervalHole').value.trim().toUpperCase(),from=Number($('#intervalFrom').value),to=Number($('#intervalTo').value),kind=$('#intervalKind').value;
       if(!hole||![from,to].every(Number.isFinite)||from<0||to<=from)throw new Error('Weka hole ID na interval depth sahihi; to lazima izidi from.');
       const collar=(await knownPayloads('collar')).find(c=>String(c.hole_id).toUpperCase()===hole);
@@ -586,7 +590,7 @@ document.addEventListener('chimba-ready',async()=>{
         const lithology=$('#intervalLithology').value.trim();if(!lithology)throw new Error('Weka jina la lithology/domain.');
         await queueDrillholeRecord('interval',{hole_id:hole,from_m:from,to_m:to,kind:'lithology',value_num:null,value_text:lithology,unit:'g/t'});
       }
-      $('#intervalFrom').value=String(to);$('#intervalTo').value='';
+      if($('#intervalFrom').value===rawFrom&&$('#intervalTo').value===rawTo){$('#intervalFrom').value=String(to);$('#intervalTo').value=''}
     }catch(error){$('#drillholeMessage').textContent=error.message}
   });
   $('#logout').addEventListener('click',logoutSecurely);
