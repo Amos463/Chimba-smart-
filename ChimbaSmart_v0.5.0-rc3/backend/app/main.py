@@ -92,6 +92,25 @@ def redis_client():
         return None
 
 
+def engine_worker_status():
+    """Read capabilities advertised by the isolated scientific engine worker."""
+    client = redis_client()
+    if client is None:
+        return None
+    try:
+        workers = []
+        for key in client.scan_iter(match="chimbasmart:engine-worker:*"):
+            raw = client.get(key)
+            if raw:
+                record = json.loads(raw)
+                if record.get("status") == "online":
+                    workers.append(record)
+        return max(workers, key=lambda x: x.get("heartbeat", 0)) if workers else None
+    except Exception:
+        logger.exception("Engine worker heartbeat lookup failed")
+        return None
+
+
 def distributed_check_failure_limit(key,limit,window_s):
     """Check failed-login count without consuming an attempt on successful login."""
     client=redis_client()
@@ -772,6 +791,10 @@ UI_ENGINES={'trend2d','orientation','downhole_composite','idw','pykrige','resour
 def engine_readiness(pid:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
     """For every engine: is the data collected so far enough, is its library installed, and can it be run from the app?"""
     need_member(db,user,pid)
+    isolated_engines={'gempy','loopstructural','pygimli','pykrige','resource_block_model'}
+    worker_status=engine_worker_status() if config.ENV=='prod' else {}
+    isolated_engines={'gempy','loopstructural','pygimli','pykrige','resource_block_model'}
+    worker_status=engine_worker_status() if config.ENV=='prod' else {}
     ds=dataset.build(db,db.get(Project,pid)); ds['_sample_type']=None
     drill_error=None; contacts=None; extent=None
     try:
@@ -794,8 +817,22 @@ def engine_readiness(pid:str,user:User=Depends(current_user),db:Session=Depends(
             try: problems.extend(e.validate(local))
             except Exception as exc: problems.append(f'Uthibitishaji umeshindwa: {exc}')
         if not e.adapter_ready: problems.append('Adapter ya engine hii haijaandikwa / haipatikani')
-        if not e.library_installed: problems.append(f'Maktaba {e.requires} haijasakinishwa kwenye seva')
-        rows.append({'engine':name,'label':ENGINE_LABELS.get(name,name),'ready':not problems,'problems':problems,'available_in_app':name in UI_ENGINES})
+        if name in isolated_engines and config.ENV=='prod':
+            if worker_status is None:
+                problems.append('Engine worker haipo au heartbeat haipatikani')
+            elif e.requires and e.requires not in worker_status.get('libraries', []):
+                problems.append(f'Maktaba {e.requires} haipo kwenye engine-worker')
+        elif not e.library_installed:
+            problems.append(f'Maktaba {e.requires} haijasakinishwa kwenye runtime hii')
+        rows.append({
+            'engine':name,
+            'label':ENGINE_LABELS.get(name,name),
+            'ready':not problems,
+            'problems':problems,
+            'available_in_app':name in UI_ENGINES,
+            'runtime':'isolated-engine-worker' if name in isolated_engines else 'api-worker',
+            'worker_online':bool(worker_status) if name in isolated_engines and config.ENV=='prod' else None
+        })
     return rows
 @app.post('/jobs',status_code=202)
 def new_job(b:JobIn,bg:BackgroundTasks,user:User=Depends(current_user),db:Session=Depends(get_db)):

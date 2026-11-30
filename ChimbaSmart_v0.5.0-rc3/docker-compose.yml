@@ -53,7 +53,7 @@ services:
   engine-worker:
     build: {context: ., dockerfile: backend/Dockerfile.engines}
     restart: unless-stopped
-    command: ["sh","-c","rq worker chimbasmart-engines --url \"$$REDIS_URL\""]
+    command: ["python","-m","app.engine_worker"]
     environment:
       <<: *app-env
     volumes: [attachments_data:/app/data/attachments]
