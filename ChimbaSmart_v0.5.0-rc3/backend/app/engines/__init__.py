@@ -366,13 +366,15 @@ class PyGIMLiERT(Engine):
             if not isinstance(electrode,(list,tuple)) or len(electrode)!=3: raise ValueError('Each electrode must be [x,y,z]')
             scheme.createSensor(tuple(float(v) for v in electrode))
         scheme.resize(len(measurements))
-        for field in ('a','b','m','n'):
-            values=[]
-            for m in measurements:
-                index=int(m[field])
-                if index<0 or index>=len(electrodes): raise ValueError(f'{field} electrode index out of range')
+        for field in ('a', 'b', 'm', 'n'):
+            values = []
+            for measurement in measurements:
+                index = int(measurement[field])
+                if index < 0 or index >= len(electrodes):
+                    raise ValueError(f'{field} electrode index out of range')
                 values.append(index)
-            scheme.set(field,values)
+            scheme.set(field, values)
+
         world=mt.createWorld(start=p.get('world_start',[-50,0]),end=p.get('world_end',[50,-50]),layers=p.get('layers',[-1,-5]),worldMarker=True)
         for sensor in scheme.sensorPositions(): world.createNode(sensor)
         mesh=mt.createMesh(world,quality=int(p.get('mesh_quality',34)))
