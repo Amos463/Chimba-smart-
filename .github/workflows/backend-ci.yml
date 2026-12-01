@@ -3,6 +3,8 @@ name: Backend CI
 on:
   push:
     paths:
+      - ".gitignore"
+      - "ChimbaSmart_v0.5.0-rc3/.gitignore"
       - "ChimbaSmart_v0.5.0-rc3/backend/**"
       - "ChimbaSmart_v0.5.0-rc3/frontend/**"
       - "ChimbaSmart_v0.5.0-rc3/scripts/**"
@@ -11,6 +13,8 @@ on:
       - ".github/workflows/backend-ci.yml"
   pull_request:
     paths:
+      - ".gitignore"
+      - "ChimbaSmart_v0.5.0-rc3/.gitignore"
       - "ChimbaSmart_v0.5.0-rc3/backend/**"
       - "ChimbaSmart_v0.5.0-rc3/frontend/**"
       - "ChimbaSmart_v0.5.0-rc3/scripts/**"
@@ -58,6 +62,13 @@ jobs:
       JWT_SECRET: test-only-secret-not-for-production-123456789
     steps:
       - uses: actions/checkout@v4
+      - name: Repository virtual-environment hygiene
+        run: |
+          if git ls-files | grep -E '(^|/)\.venv[^/]*/'; then
+            echo "Tracked Python virtual-environment files found." >&2
+            exit 1
+          fi
+          git check-ignore --no-index ChimbaSmart_v0.5.0-rc3/.venv-py312/bin/python
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
