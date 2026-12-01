@@ -12,3 +12,8 @@ build/
 backend/data/attachments/
 .DS_Store
 *.zip
+
+# runtime
+.runtime/*.pid
+.runtime/*.log
+.runtime/logs/

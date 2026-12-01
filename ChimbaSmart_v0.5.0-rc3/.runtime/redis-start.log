@@ -1,9 +1,0 @@
-time="2026-11-30T10:23:10Z" level=warning msg="The \"POSTGRES_PASSWORD\" variable is not set. Defaulting to a blank string."
-time="2026-11-30T10:23:10Z" level=warning msg="The \"POSTGRES_PASSWORD\" variable is not set. Defaulting to a blank string."
-time="2026-11-30T10:23:10Z" level=warning msg="The \"POSTGRES_PASSWORD\" variable is not set. Defaulting to a blank string."
-time="2026-11-30T10:23:10Z" level=warning msg="The \"POSTGRES_PASSWORD\" variable is not set. Defaulting to a blank string."
-error while interpolating services.api.environment.JWT_SECRET: required variable JWT_SECRET is missing a value: Set JWT_SECRET in .env
-error while interpolating services.db.environment.POSTGRES_PASSWORD: required variable POSTGRES_PASSWORD is missing a value: Set POSTGRES_PASSWORD in .env
-error while interpolating services.engine-worker.environment.JWT_SECRET: required variable JWT_SECRET is missing a value: Set JWT_SECRET in .env
-error while interpolating services.worker.environment.JWT_SECRET: required variable JWT_SECRET is missing a value: Set JWT_SECRET in .env
-error while interpolating x-app-env.JWT_SECRET: required variable JWT_SECRET is missing a value: Set JWT_SECRET in .env
