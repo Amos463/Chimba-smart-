@@ -7,8 +7,10 @@ on:
   push:
     paths:
       - "ChimbaSmart_v0.5.0-rc3/backend/app/engines/**"
+      - "ChimbaSmart_v0.5.0-rc3/backend/app/engine_worker.py"
       - "ChimbaSmart_v0.5.0-rc3/backend/requirements*.txt"
       - "ChimbaSmart_v0.5.0-rc3/backend/Dockerfile.engines"
+      - "ChimbaSmart_v0.5.0-rc3/backend/tests/test_engine_worker.py"
       - "ChimbaSmart_v0.5.0-rc3/backend/tests/test_optional_engines.py"
       - "ChimbaSmart_v0.5.0-rc3/backend/tests/test_resource_estimation.py"
       - "ChimbaSmart_v0.5.0-rc3/frontend/e2e/engine-ui.spec.cjs"
@@ -18,8 +20,10 @@ on:
   pull_request:
     paths:
       - "ChimbaSmart_v0.5.0-rc3/backend/app/engines/**"
+      - "ChimbaSmart_v0.5.0-rc3/backend/app/engine_worker.py"
       - "ChimbaSmart_v0.5.0-rc3/backend/requirements*.txt"
       - "ChimbaSmart_v0.5.0-rc3/backend/Dockerfile.engines"
+      - "ChimbaSmart_v0.5.0-rc3/backend/tests/test_engine_worker.py"
       - "ChimbaSmart_v0.5.0-rc3/backend/tests/test_optional_engines.py"
       - "ChimbaSmart_v0.5.0-rc3/backend/tests/test_resource_estimation.py"
       - "ChimbaSmart_v0.5.0-rc3/frontend/e2e/engine-ui.spec.cjs"
