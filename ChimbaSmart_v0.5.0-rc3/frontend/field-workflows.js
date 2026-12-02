@@ -236,6 +236,7 @@ let blockModelRotation={x:-0.55,y:0.65},blockModelDrag=null;
 function renderBlockModel3D(blocks){
   const canvas=$('#blockModel3d');
   if(!Array.isArray(blocks)||!blocks.length){canvas.hidden=true;return}
+  canvas.setAttribute('aria-label','3D exploratory block model cells coloured by estimated grade');
   canvas.hidden=false;canvas.width=900;canvas.height=560;
   const ctx=canvas.getContext('2d');
   const visible=blocks.length>3500?blocks.filter((_,i)=>i%Math.ceil(blocks.length/3500)===0):blocks;
@@ -263,10 +264,12 @@ function renderBlockModel3D(blocks){
   ctx.fillStyle='#14211b';ctx.font='16px sans-serif';ctx.fillText('3D block model · buruta kuzungusha',18,28);
   ctx.font='12px sans-serif';ctx.fillText(`${visible.length} / ${blocks.length} blocks zinaonyeshwa · rangi: grade g/t`,18,48);
 }
-function renderSurfaceMeshes3D(meshes){
+function renderSurfaceMeshes3D(meshes,engine='gempy'){
   const canvas=$('#blockModel3d');if(!Array.isArray(meshes)||!meshes.length){canvas.hidden=true;return}
   const vertexSets=meshes.map(m=>Array.isArray(m.vertices)?m.vertices:[]).filter(v=>v.length);
   if(!vertexSets.length){canvas.hidden=true;return}
+  const engineName=engine==='loopstructural'?'LoopStructural':'GemPy';
+  canvas.setAttribute('aria-label',`3D ${engineName} geological surface meshes; not block-model cells`);
   const all=vertexSets.flat(),bounds=[0,1,2].map(i=>[Math.min(...all.map(v=>v[i])),Math.max(...all.map(v=>v[i]))]);
   const centre=bounds.map(b=>(b[0]+b[1])/2),span=Math.max(...bounds.map(b=>b[1]-b[0]),1),scale=360/span;
   const rx=blockModelRotation.x,ry=blockModelRotation.y;
@@ -274,10 +277,10 @@ function renderSurfaceMeshes3D(meshes){
   const faces=[];meshes.forEach((mesh,index)=>{const vertices=mesh.vertices||[],triangles=mesh.triangles||[];const stride=Math.max(1,Math.ceil(triangles.length/25000));for(let i=0;i<triangles.length;i+=stride){const tri=triangles[i];if(!Array.isArray(tri)||tri.length!==3||tri.some(n=>!vertices[n]))continue;const pts=tri.map(n=>project(vertices[n]));faces.push({pts,depth:(pts[0][2]+pts[1][2]+pts[2][2])/3,index})}});
   faces.sort((a,b)=>a.depth-b.depth);canvas.width=900;canvas.height=560;canvas.hidden=false;const ctx=canvas.getContext('2d');ctx.clearRect(0,0,900,560);ctx.fillStyle='#f4f7f5';ctx.fillRect(0,0,900,560);
   for(const face of faces){ctx.beginPath();face.pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.fillStyle=`hsla(${(face.index*67+195)%360},58%,48%,.72)`;ctx.fill();ctx.strokeStyle='rgba(20,40,30,.16)';ctx.stroke()}
-  ctx.fillStyle='#14211b';ctx.font='16px sans-serif';ctx.fillText('GemPy · 3D geological contact surfaces · buruta kuzungusha',18,28);ctx.font='12px sans-serif';ctx.fillText(`${meshes.length} surfaces · ${faces.length} triangles zinazoonyeshwa`,18,48);
+  ctx.fillStyle='#14211b';ctx.font='16px sans-serif';ctx.fillText(`${engineName} · 3D geological surface meshes · buruta kuzungusha`,18,28);ctx.font='12px sans-serif';ctx.fillText(`${meshes.length} surfaces · ${faces.length} triangles zinazoonyeshwa`,18,48);
 }
 function renderERTSection(result){
-  const canvas=$('#ertSection'),centres=result?.mesh_cell_centres||[],values=result?.model_resistivity_ohm_m||[],electrodes=result?.electrode_positions||[];
+  const canvas=$('#ertSection'),centres=result?.mesh_cell_centres||[],values=result?.model_resistivity_ohm_m||[],electrodes=result?.electrode_profile_positions||result?.electrode_positions||[];
   if(!centres.length||centres.length!==values.length){canvas.hidden=true;return}
   const points=centres.map((point,index)=>({point:point.map(Number),value:Number(values[index])}))
     .filter(row=>row.point.length>=2&&row.point.every(Number.isFinite)&&Number.isFinite(row.value)&&row.value>0);
@@ -300,11 +303,11 @@ function renderERTSection(result){
     ctx.fillStyle='#172c24';ctx.beginPath();ctx.arc(px(ex),py(ez),4,0,Math.PI*2);ctx.fill();
   }
   ctx.fillStyle='#14211b';ctx.font='15px sans-serif';ctx.fillText('Measured-data ERT resistivity section · pyGIMLi cells',18,28);
-  ctx.font='12px sans-serif';ctx.fillText('X: project coordinates · vertical: mesh coordinate · colour: resistivity Ω·m (log scale)',18,48);
+  ctx.font='12px sans-serif';ctx.fillText('X: profile distance (m) · vertical: elevation relative to highest electrode (m) · colour: resistivity Ω·m (log scale)',18,48);
   ctx.fillText(`${points.length} model cells · ${electrodes.length} electrode positions`,18,505);
 }
 $('#blockModel3d').addEventListener('pointerdown',event=>{blockModelDrag={x:event.clientX,y:event.clientY};event.currentTarget.setPointerCapture(event.pointerId)});
-$('#blockModel3d').addEventListener('pointermove',event=>{if(!blockModelDrag)return;const dx=event.clientX-blockModelDrag.x,dy=event.clientY-blockModelDrag.y;blockModelDrag={x:event.clientX,y:event.clientY};blockModelRotation.y+=dx*.008;blockModelRotation.x=Math.max(-1.5,Math.min(1.5,blockModelRotation.x+dy*.008));if(window.lastResourceBlocks)renderBlockModel3D(window.lastResourceBlocks);else if(window.lastSurfaceMeshes)renderSurfaceMeshes3D(window.lastSurfaceMeshes)});
+$('#blockModel3d').addEventListener('pointermove',event=>{if(!blockModelDrag)return;const dx=event.clientX-blockModelDrag.x,dy=event.clientY-blockModelDrag.y;blockModelDrag={x:event.clientX,y:event.clientY};blockModelRotation.y+=dx*.008;blockModelRotation.x=Math.max(-1.5,Math.min(1.5,blockModelRotation.x+dy*.008));if(window.lastResourceBlocks)renderBlockModel3D(window.lastResourceBlocks);else if(window.lastSurfaceMeshes)renderSurfaceMeshes3D(window.lastSurfaceMeshes,window.lastSurfaceEngine)});
 $('#blockModel3d').addEventListener('pointerup',()=>blockModelDrag=null);
 $('#blockModel3d').addEventListener('pointercancel',()=>blockModelDrag=null);
 $('#jobEngine').addEventListener('change',()=>{
@@ -429,7 +432,7 @@ function renderJobResult(job){
     }else if(job.status==='done'&&(engine==='gempy'||engine==='loopstructural')){
       const meshes=job.result?.surface_meshes||[];
       body=`<b>3D geological model — ${engine==='gempy'?'GemPy':'LoopStructural'}</b><p>Surfaces: ${meshes.length} · ${esc((job.result?.surface_names||[]).join(', '))}</p><p>Input hash: ${esc(job.input_hash||'')} · CRS: ${esc(job.result?.crs||'')}</p>`;
-      window.lastSurfaceMeshes=meshes;renderSurfaceMeshes3D(meshes);
+      window.lastSurfaceMeshes=meshes;window.lastSurfaceEngine=engine;renderSurfaceMeshes3D(meshes,engine);
     }else if(job.status==='done'){
       body=`<b>${esc(job.engine)} — imekamilika</b><p>${esc(job.result?.trend?.msg||job.result?.method||'Matokeo yamepatikana.')}</p><p>Sample type: ${esc(sampleType||'')} · input hash: ${esc(job.input_hash||'')}</p>`;
       renderGrid(job.result?.values);
@@ -503,7 +506,7 @@ async function runAnalysis(){
       params={sample_type:sampleType};
     }
     resultBox.textContent='Kazi imetumwa. Inasubiri matokeo…';
-    $('#jobGrid').hidden=true;$('#blockModel3d').hidden=true;$('#ertSection').hidden=true;window.lastResourceBlocks=null;window.lastSurfaceMeshes=null;
+    $('#jobGrid').hidden=true;$('#blockModel3d').hidden=true;$('#ertSection').hidden=true;window.lastResourceBlocks=null;window.lastSurfaceMeshes=null;window.lastSurfaceEngine=null;
     const queued=await(await api('/jobs',{method:'POST',body:JSON.stringify({project_id:S.pid,engine,params})})).json();
     let job=null;
     for(let attempt=0;attempt<180;attempt++){

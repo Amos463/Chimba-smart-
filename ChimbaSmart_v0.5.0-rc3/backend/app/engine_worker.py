@@ -66,8 +66,7 @@ def main():
     thread = threading.Thread(target=heartbeat, daemon=True)
     thread.start()
     process = subprocess.Popen([
-        sys.executable, "-m", "rq", "worker", QUEUE,
-        "--url", os.environ["REDIS_URL"]
+        "rq", "worker", QUEUE, "--url", os.environ["REDIS_URL"]
     ])
     def stop(_sig, _frame):
         STOP.set()

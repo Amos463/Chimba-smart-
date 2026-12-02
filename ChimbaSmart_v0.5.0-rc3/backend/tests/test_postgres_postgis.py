@@ -24,5 +24,14 @@ def test_postgres_postgis_migrations():
         assert "geom" in {c["name"] for c in insp.get_columns("orientations")}
         with engine.connect() as conn:
             assert conn.execute(text("SELECT PostGIS_Full_Version()")).scalar()
+        command.downgrade(cfg, "0012_geological_data_extension")
+        insp = inspect(engine)
+        interval_columns = {c["name"] for c in insp.get_columns("intervals")}
+        assert "qa_role" not in interval_columns
+        command.upgrade(cfg, "head")
+        insp = inspect(engine)
+        interval_columns = {c["name"] for c in insp.get_columns("intervals")}
+        assert {"qa_role", "batch_id", "detection_limit", "below_detection",
+                "certified_value", "tolerance_pct", "duplicate_of_interval_uuid"} <= interval_columns
     finally:
         engine.dispose()

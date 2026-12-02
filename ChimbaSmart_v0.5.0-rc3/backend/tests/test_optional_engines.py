@@ -52,6 +52,28 @@ def test_loopstructural_adapter_runs_claudius_synthetic():
     assert result["finite_value_count"]>0
     assert len(result["values"])==5
 
+def test_loopstructural_extracts_geological_contact_isosurface():
+    pytest.importorskip("LoopStructural")
+    engine=ENGINES["loopstructural"]
+    constraints=[
+      {"x":0.0,"y":0.0,"z":0.0,"val":490.0},
+      {"x":0.0,"y":10.0,"z":0.0,"val":490.0},
+      {"x":0.0,"y":20.0,"z":0.0,"val":490.0},
+      {"x":10.0,"y":0.0,"z":0.0,"val":510.0},
+      {"x":10.0,"y":10.0,"z":0.0,"val":510.0},
+      {"x":10.0,"y":20.0,"z":0.0,"val":510.0},
+      {"x":5.0,"y":10.0,"z":0.0,"nx":1.0,"ny":0.0,"nz":0.0},
+    ]
+    extent=[[-5.0,-5.0,-5.0],[15.0,25.0,5.0]]
+    ds={
+      "crs":"EPSG:32736","input_hash":"loop-contact-surface-test","orientations":[],
+      "_loop_constraints":constraints,"_loop_extent":extent,
+    }
+    result=engine.run(ds,{"constraints":constraints,"extent":extent,"grid_size":10,"nelements":500})
+    assert result["surface_mesh_count"]>0
+    assert result["surface_meshes"][0]["isovalue"]==490.0
+    assert len(result["surface_meshes"][0]["vertices"])>=3
+
 def test_pygimli_adapter_runs_ert_synthetic():
     pytest.importorskip("pygimli")
     engine=ENGINES["pygimli"]
@@ -71,7 +93,7 @@ def test_pygimli_adapter_runs_ert_synthetic():
 def test_pygimli_measured_rhoa_inversion_runs():
     pytest.importorskip("pygimli")
     engine=ENGINES["pygimli"]
-    electrodes=[[-2,0,0],[-1,0,0],[0,0,0],[1,0,0],[2,0,0]]
+    electrodes=[[411000+5*i,9657000,500] for i in range(5)]
     measurements=[
       {"a":0,"b":1,"m":3,"n":2,"rhoa":100.0,"quality":"good"},
       {"a":0,"b":1,"m":2,"n":3,"rhoa":100.0,"quality":"good"},
@@ -86,3 +108,18 @@ def test_pygimli_measured_rhoa_inversion_runs():
     assert result["inversion_supported"] is True
     assert len(result["model_resistivity_ohm_m"])>0
     assert result["mesh_cell_count"]>0
+    assert result["electrode_positions"]==electrodes
+    assert result["electrode_profile_positions"]==[[0,0],[5,0],[10,0],[15,0],[20,0]]
+    assert len(result["mesh_cell_centres_projected"])==result["mesh_cell_count"]
+    assert all("synthetic forward simulation" not in warning.lower() for warning in result["warnings"])
+
+def test_pygimli_rejects_non_linear_electrodes_for_2d_inversion():
+    pytest.importorskip("pygimli")
+    engine=ENGINES["pygimli"]
+    ds={
+      "_ert_analysis_type":"inversion","crs":"EPSG:32736",
+      "_geophysics_electrodes":[[0,0,0],[5,0,0],[10,1,0],[15,0,0]],
+      "_geophysics_measurements":[{"a":0,"b":1,"m":3,"n":2,"rhoa":100.0,"quality":"good"}],
+      "ert_survey_metadata":{"array_type":"Wenner","electrode_spacing_m":5.0,"datum":"MSL"},
+    }
+    assert any("straight profile" in error for error in engine.validate(ds))

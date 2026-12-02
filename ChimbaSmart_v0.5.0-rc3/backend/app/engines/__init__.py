@@ -329,14 +329,23 @@ class LoopStructuralModel(Engine):
         total_vertices=total_triangles=0
         surface_extractor=getattr(feature,'surfaces',None)
         if callable(surface_extractor):
-            for surface in surface_extractor(value=0.0) or []:
-                vertices=np.asarray(surface.vertices,dtype=float)
-                triangles=np.asarray(surface.triangles,dtype=int)
-                if vertices.ndim==2 and vertices.shape[1]==3 and triangles.ndim==2 and triangles.shape[1]==3:
-                    total_vertices+=len(vertices); total_triangles+=len(triangles)
-                    if total_vertices>100000 or total_triangles>200000:
-                        raise ValueError('LoopStructural surface meshes zimezidi ukubwa wa export; punguza nelements')
-                    surface_meshes.append({'vertices':vertices.tolist(),'triangles':triangles.tolist()})
+            levels=sorted({float(c['val']) for c in constraints if c.get('val') is not None})
+            if not levels:
+                levels=[0.0]
+            for level in levels:
+                for surface in surface_extractor(value=level) or []:
+                    vertices=np.asarray(surface.vertices,dtype=float)
+                    triangles=np.asarray(surface.triangles,dtype=int)
+                    if vertices.ndim==2 and vertices.shape[1]==3 and triangles.ndim==2 and triangles.shape[1]==3:
+                        total_vertices+=len(vertices); total_triangles+=len(triangles)
+                        if total_vertices>100000 or total_triangles>200000:
+                            raise ValueError('LoopStructural surface meshes zimezidi ukubwa wa export; punguza nelements')
+                        surface_meshes.append({
+                            'surface_name':feature_name,
+                            'isovalue':level,
+                            'vertices':vertices.tolist(),
+                            'triangles':triangles.tolist(),
+                        })
         warnings=list(self.warnings)
         if not surface_meshes:
             warnings.append('LoopStructural scalar field ipo lakini isosurface mesh haikutolewa; viewer haiwezi kuonyesha uso huu kama mesh.')
@@ -351,7 +360,25 @@ class LoopStructuralModel(Engine):
 
 class PyGIMLiERT(Engine):
     name='pygimli'; version='1.6.1'; requires='pygimli'; adapter_ready=True
-    warnings=['pyGIMLi supports synthetic forward simulation and measured-data inversion when rhoa, electrode geometry and error assumptions are supplied.']
+    warnings=['pyGIMLi output requires explicit electrode geometry, measurement provenance and geophysical interpretation.']
+    @staticmethod
+    def _profile_coordinates(electrodes,spacing_m=None):
+        coordinates=np.asarray(electrodes,dtype=float)
+        horizontal=coordinates[:,:2]
+        direction=horizontal[-1]-horizontal[0]
+        length=float(np.linalg.norm(direction))
+        if length<=0:
+            raise ValueError('ERT electrode profile needs distinct first and last horizontal coordinates')
+        direction/=length
+        cross_track=np.abs((horizontal-horizontal[0])@np.array([-direction[1],direction[0]]))
+        tolerance=max(0.5,0.1*float(spacing_m)) if spacing_m else 0.5
+        if np.max(cross_track)>tolerance:
+            raise ValueError('2D pyGIMLi inversion requires electrodes on one approximately straight profile; use a 3D ERT engine for non-linear arrays')
+        profile=np.column_stack((
+            (horizontal-horizontal[0])@direction,
+            coordinates[:,2]-float(np.max(coordinates[:,2])),
+        ))
+        return profile,direction
     def validate(self,ds):
         electrodes=ds.get('_geophysics_electrodes') or ds.get('geophysics_electrodes') or []
         measurements=ds.get('_geophysics_measurements') or ds.get('geophysics_measurements') or []
@@ -368,6 +395,10 @@ class PyGIMLiERT(Engine):
         coordinate_array=None
         if len(electrodes)>=4 and not any('Electrode ' in error for error in errors):
             coordinate_array=np.asarray(electrodes,dtype=float)
+        if coordinate_array is not None:
+            spacing=(ds.get('ert_survey_metadata') or {}).get('electrode_spacing_m')
+            try: self._profile_coordinates(coordinate_array,spacing)
+            except ValueError as error: errors.append(str(error))
         seen=set()
         for index,measurement in enumerate(measurements):
             if ds.get('_ert_analysis_type')=='inversion' and measurement.get('quality','good')!='good':
@@ -418,9 +449,23 @@ class PyGIMLiERT(Engine):
         electrodes=p.get('electrodes') or ds.get('_geophysics_electrodes') or ds.get('geophysics_electrodes') or []
         measurements=p.get('measurements') or ds.get('_geophysics_measurements') or ds.get('geophysics_measurements') or []
         if len(electrodes)<4 or len(measurements)<1: raise ValueError('pyGIMLi requires electrodes and measurements')
+        metadata=ds.get('ert_survey_metadata') or {}
+        profile,direction=self._profile_coordinates(
+            electrodes,p.get('electrode_spacing_m') or metadata.get('electrode_spacing_m'))
+        coordinates=np.asarray(electrodes,dtype=float)
+        origin=coordinates[0]
+        top_elevation=float(np.max(coordinates[:,2]))
+
+        def to_projected(points):
+            points=np.asarray(points,dtype=float)
+            return np.column_stack((
+                origin[0]+direction[0]*points[:,0],
+                origin[1]+direction[1]*points[:,0],
+                top_elevation+points[:,1],
+            ))
+
         scheme=pg.DataContainerERT()
-        for electrode in electrodes:
-            if not isinstance(electrode,(list,tuple)) or len(electrode)!=3: raise ValueError('Each electrode must be [x,y,z]')
+        for electrode in profile:
             scheme.createSensor(tuple(float(v) for v in electrode))
         scheme.resize(len(measurements))
         for field in ('a', 'b', 'm', 'n'):
@@ -432,7 +477,12 @@ class PyGIMLiERT(Engine):
                 values.append(index)
             scheme.set(field, values)
 
-        world=mt.createWorld(start=p.get('world_start',[-50,0]),end=p.get('world_end',[50,-50]),layers=p.get('layers',[-1,-5]),worldMarker=True)
+        profile_width=float(np.max(profile[:,0])-np.min(profile[:,0]))
+        padding=max(50.0,profile_width*0.5)
+        depth=max(50.0,profile_width)
+        world_start=p.get('world_start',[float(np.min(profile[:,0])-padding),float(np.max(profile[:,1]))])
+        world_end=p.get('world_end',[float(np.max(profile[:,0])+padding),float(np.min(profile[:,1])-depth)])
+        world=mt.createWorld(start=world_start,end=world_end,layers=p.get('layers',[-1,-5]),worldMarker=True)
         for sensor in scheme.sensorPositions(): world.createNode(sensor)
         mesh=mt.createMesh(world,quality=int(p.get('mesh_quality',34)))
         res=p.get('initial_resistivities',[[1,100],[2,100],[3,60]])
@@ -472,8 +522,11 @@ class PyGIMLiERT(Engine):
                 'inversion_supported':True,'engine':'pygimli','engine_version':'1.6.1',
                 'electrode_count':len(electrodes),'measurement_count':len(measurements),
                 'model_resistivity_ohm_m':model_values.tolist(),
-                'mesh_nodes':nodes,'mesh_cell_centres':cell_centres,'mesh_cell_count':int(result_mesh.cellCount()),
-                'electrode_positions':np.asarray(electrodes,dtype=float).tolist(),
+                'mesh_nodes':nodes,'mesh_nodes_projected':to_projected(nodes),
+                'mesh_cell_centres':cell_centres,'mesh_cell_centres_projected':to_projected(cell_centres),
+                'mesh_cell_count':int(result_mesh.cellCount()),
+                'electrode_positions':coordinates.tolist(),'electrode_profile_positions':profile.tolist(),
+                'profile_direction_east_north':direction.tolist(),
                 'quadrupoles':[{key:m[key] for key in ('a','b','m','n')} for m in measurements],
                 'chi2':chi2,'relative_rms_percent':relrms,'absolute_rms_ohm_m':absrms,
                 'relative_error':relative_error,'lambda':float(p.get('lambda',20)),
@@ -489,10 +542,11 @@ class PyGIMLiERT(Engine):
         return {
             'method':'pygimli_ert_forward_simulation_only','analysis_type':'forward_simulation_only','inversion_supported':False,'engine':'pygimli','engine_version':'1.6.1',
             'electrode_count':len(electrodes),'measurement_count':len(measurements),
-            'rhoa':rhoa.tolist(),'electrode_positions':np.asarray(electrodes,dtype=float).tolist(),
+            'rhoa':rhoa.tolist(),'electrode_positions':coordinates.tolist(),'electrode_profile_positions':profile.tolist(),
             'quadrupoles':[{key:m[key] for key in ('a','b','m','n')} for m in measurements],
             'crs':ds['crs'],'input_hash':ds['input_hash'],
-            'initial_resistivities':res,'warnings':list(self.warnings),
+            'initial_resistivities':res,
+            'warnings':list(self.warnings)+['Synthetic forward simulation only; this output is not measured data or an inversion.'],
         }
 
 class ResourceBlockModel(Engine):
