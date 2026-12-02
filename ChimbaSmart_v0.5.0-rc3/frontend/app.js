@@ -65,6 +65,20 @@ $("#saveDensity")?.addEventListener("click",async()=>{
   $("#geologyMessage").textContent="Density imehifadhiwa; itasawazishwa mtandao ukipatikana.";
   await sync();upd();
 });
+$("#saveProjectMetadata")?.addEventListener("click",async()=>{
+  const projected_crs=$("#projectCrs").value.trim(),elevation_datum=$("#projectElevationDatum").value.trim();
+  if(!projected_crs||!elevation_datum){$("#geologyMessage").textContent="Weka projected CRS na elevation datum ya mradi.";return}
+  try{
+    const response=await api(`/projects/${encodeURIComponent(S.pid)}/metadata`,{
+      method:"PATCH",body:JSON.stringify({projected_crs,coordinate_units:$("#projectUnits").value,elevation_datum})
+    });
+    const project=await response.json();
+    $("#projectCrs").value=project.projected_crs;
+    $("#projectElevationDatum").value=project.elevation_datum;
+    $("#geologyMessage").textContent="CRS na elevation datum zimehifadhiwa kwenye historia ya ukaguzi.";
+    await meta(`projects:${S.user}`, (await getMeta(`projects:${S.user}`)||[]).map(item=>item.id===project.id?{...item,...project}:item));
+  }catch(error){$("#geologyMessage").textContent=`Haikuweza kuhifadhi mipangilio ya mradi: ${error.message}`}
+});
 let structurePos=null;
 $("#structureGps")?.addEventListener("click",async()=>{
   try{const c=await bestFix({onUpdate:b=>{$("#geologyMessage").textContent=`GPS ya jiolojia ~${Math.round(b.accuracy)} m`}});structurePos=c;$("#geologyMessage").textContent=`GPS ya jiolojia imechukuliwa (~${Math.round(c.accuracy)} m)`}
@@ -84,11 +98,51 @@ $("#saveStructure")?.addEventListener("click",async()=>{
 });
 $("#saveErtSurvey")?.addEventListener("click",async()=>{
   const surveyId=$("#ertSurveyId").value.trim().toUpperCase();
+  const spacing=Number($("#ertSpacing").value),datum=$("#ertDatum").value.trim();
   if(!surveyId){$("#geologyMessage").textContent="Weka Survey ID.";return}
+  if(!Number.isFinite(spacing)||spacing<=0||!datum){$("#geologyMessage").textContent="Weka electrode spacing chanya na survey elevation datum.";return}
   const payload={survey_id:surveyId,method:"ERT",array_type:$("#ertArray").value.trim()||null,
-    electrode_spacing_m:$("#ertSpacing").value===""?null:+$("#ertSpacing").value,datum:"unknown"};
+    electrode_spacing_m:spacing,datum};
   await put('queue',{key:crypto.randomUUID(),record:R('ert_survey',payload),owner:S.user});
   $("#geologyMessage").textContent="ERT survey imehifadhiwa.";
+  await sync();upd();
+});
+$("#saveErtElectrode")?.addEventListener("click",async()=>{
+  const surveyId=$("#ertSurveyId").value.trim().toUpperCase(),index=Number($("#ertElectrodeIndex").value);
+  const easting=Number($("#ertElectrodeE").value),northing=Number($("#ertElectrodeN").value),elevation=Number($("#ertElectrodeZ").value);
+  if(!surveyId||!Number.isInteger(index)||index<0||![easting,northing,elevation].every(Number.isFinite)){
+    $("#geologyMessage").textContent="Weka Survey ID, index kamili na easting/northing/elevation halali; elevation haitabashiriwa.";return
+  }
+  const payload={survey_id:surveyId,electrode_index:index,easting,northing,elevation_m:elevation,quality:$("#ertElectrodeQuality").value};
+  await put('queue',{key:crypto.randomUUID(),record:R('ert_electrode',payload),owner:S.user});
+  $("#geologyMessage").textContent="Electrode imehifadhiwa; itaingia survey baada ya sync.";
+  await sync();upd();
+});
+$("#saveErtMeasurement")?.addEventListener("click",async()=>{
+  const surveyId=$("#ertSurveyId").value.trim().toUpperCase();
+  const indexes=["#ertA","#ertB","#ertM","#ertN"].map(id=>Number($(id).value));
+  const sequence=$("#ertMeasureSequence").value===""?null:Number($("#ertMeasureSequence").value);
+  const current=$("#ertCurrent").value===""?null:Number($("#ertCurrent").value);
+  const voltage=$("#ertVoltage").value===""?null:Number($("#ertVoltage").value);
+  const rhoa=$("#ertRhoa").value===""?null:Number($("#ertRhoa").value);
+  if(!surveyId||!indexes.every(Number.isInteger)||new Set(indexes).size!==4){
+    $("#geologyMessage").textContent="Weka Survey ID na A/B/M/N index nne tofauti.";return
+  }
+  if(sequence!==null&&(!Number.isInteger(sequence)||sequence<0)||
+     current!==null&&(!Number.isFinite(current)||current<=0)||
+     voltage!==null&&(!Number.isFinite(voltage)||voltage===0)||
+     rhoa!==null&&(!Number.isFinite(rhoa)||rhoa<=0)){
+    $("#geologyMessage").textContent="Sequence, current, voltage au apparent resistivity si sahihi.";return
+  }
+  const payload={survey_id:surveyId,a_index:indexes[0],b_index:indexes[1],m_index:indexes[2],n_index:indexes[3],
+    quality:$("#ertQuality").value};
+  if(sequence!==null)payload.sequence=sequence;
+  if(current!==null)payload.current_a=current;
+  if(voltage!==null)payload.voltage_v=voltage;
+  if(rhoa!==null)payload.apparent_resistivity_ohm_m=rhoa;
+  if(rhoa===null&&!(current!==null&&voltage!==null)){ $("#geologyMessage").textContent="Weka apparent resistivity au current pamoja na voltage.";return}
+  await put('queue',{key:crypto.randomUUID(),record:R('ert_measurement',payload),owner:S.user});
+  $("#geologyMessage").textContent="ERT measurement imehifadhiwa; inversion itahitaji apparent resistivity na quality=good.";
   await sync();upd();
 });
 $("#importGeologyCsv")?.addEventListener("click",async()=>{

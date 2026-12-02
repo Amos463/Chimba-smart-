@@ -27,7 +27,15 @@ class _FieldCaptureScreenState extends State<FieldCaptureScreen> {
   final _to = TextEditingController();
   final _depth = TextEditingController();
   final _lithology = TextEditingController();
+  final _batch = TextEditingController();
+  final _detectionLimit = TextEditingController();
+  final _certifiedValue = TextEditingController();
+  final _tolerance = TextEditingController(text: '10');
+  final _duplicateOf = TextEditingController();
   String _type = 'sample';
+  String _intervalKind = 'lithology';
+  String _qaRole = 'primary';
+  bool _belowDetection = false;
 
   @override
   void initState() {
@@ -152,14 +160,41 @@ class _FieldCaptureScreenState extends State<FieldCaptureScreen> {
           'dip_deg': double.tryParse(_dip.text.trim()),
         };
       case 'interval':
-        return {
+        final intervalBase = {
           ...common,
           'hole_id': id.toUpperCase(),
           'from_m': double.tryParse(_from.text.trim()),
           'to_m': double.tryParse(_to.text.trim()),
-          'kind': 'lithology',
-          'value_text': description,
         };
+        if (_intervalKind == 'lithology') {
+          return {
+            ...intervalBase,
+            'kind': 'lithology',
+            'value_text': description,
+            'unit': 'g/t',
+          };
+        }
+        final payload = <String, dynamic>{
+          ...intervalBase,
+          'kind': 'assay',
+          'value_num': double.tryParse(_value.text.trim()),
+          'unit': _unit.text.trim(),
+          'qa_role': _qaRole,
+          'batch_id': _batch.text.trim().isEmpty ? null : _batch.text.trim().toUpperCase(),
+          'tolerance_pct': double.tryParse(_tolerance.text.trim()) ?? 10,
+        };
+        final limit = double.tryParse(_detectionLimit.text.trim());
+        if (_qaRole == 'primary') {
+          payload['below_detection'] = _belowDetection;
+          if (limit != null) payload['detection_limit'] = limit;
+        } else if (_qaRole == 'blank') {
+          payload['detection_limit'] = limit;
+        } else if (_qaRole == 'standard') {
+          payload['certified_value'] = double.tryParse(_certifiedValue.text.trim());
+        } else {
+          payload['duplicate_of_interval_uuid'] = _duplicateOf.text.trim();
+        }
+        return payload;
       case 'orientation':
         return {
           ...common,
@@ -244,6 +279,11 @@ class _FieldCaptureScreenState extends State<FieldCaptureScreen> {
     _to.dispose();
     _depth.dispose();
     _lithology.dispose();
+    _batch.dispose();
+    _detectionLimit.dispose();
+    _certifiedValue.dispose();
+    _tolerance.dispose();
+    _duplicateOf.dispose();
     super.dispose();
   }
 
@@ -362,6 +402,15 @@ class _FieldCaptureScreenState extends State<FieldCaptureScreen> {
               ),
             ],
             if (_type == 'interval') ...[
+              DropdownButtonFormField<String>(
+                initialValue: _intervalKind,
+                decoration: const InputDecoration(labelText: 'Aina ya interval'),
+                items: const [
+                  DropdownMenuItem(value: 'lithology', child: Text('Lithology')),
+                  DropdownMenuItem(value: 'assay', child: Text('Downhole assay')),
+                ],
+                onChanged: (value) => setState(() => _intervalKind = value ?? 'lithology'),
+              ),
               TextFormField(
                 controller: _from,
                 keyboardType: TextInputType.number,
@@ -380,6 +429,95 @@ class _FieldCaptureScreenState extends State<FieldCaptureScreen> {
                       ? 'Kina cha mwisho lazima kizidi cha mwanzo' : null;
                 },
               ),
+              if (_intervalKind == 'lithology')
+                TextFormField(
+                  controller: _description,
+                  decoration: const InputDecoration(labelText: 'Lithology / domain'),
+                  validator: (v) => _intervalKind == 'lithology' && (v == null || v.trim().isEmpty)
+                      ? 'Weka lithology/domain' : null,
+                ),
+              if (_intervalKind == 'assay') ...[
+                TextFormField(
+                  controller: _value,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Raw assay value'),
+                  validator: (v) {
+                    if (_intervalKind != 'assay') return null;
+                    final value = double.tryParse(v ?? '');
+                    return value == null || value < 0 ? 'Weka raw assay isiyo hasi' : null;
+                  },
+                ),
+                TextFormField(
+                  controller: _unit,
+                  decoration: const InputDecoration(labelText: 'Unit (no automatic conversion)'),
+                  validator: (v) => _intervalKind == 'assay' && (v == null || v.trim().isEmpty)
+                      ? 'Unit inahitajika' : null,
+                ),
+                DropdownButtonFormField<String>(
+                  initialValue: _qaRole,
+                  decoration: const InputDecoration(labelText: 'Laboratory QA/QC role'),
+                  items: const [
+                    DropdownMenuItem(value: 'primary', child: Text('Primary assay')),
+                    DropdownMenuItem(value: 'blank', child: Text('Blank')),
+                    DropdownMenuItem(value: 'standard', child: Text('Certified standard')),
+                    DropdownMenuItem(value: 'duplicate', child: Text('Duplicate')),
+                  ],
+                  onChanged: (value) => setState(() => _qaRole = value ?? 'primary'),
+                ),
+                TextFormField(
+                  controller: _batch,
+                  decoration: const InputDecoration(labelText: 'Laboratory batch ID'),
+                ),
+                if (_qaRole == 'primary' || _qaRole == 'blank')
+                  TextFormField(
+                    controller: _detectionLimit,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(labelText: 'Detection limit'),
+                    validator: (v) {
+                      if (_qaRole == 'blank' || (_qaRole == 'primary' && _belowDetection)) {
+                        final value = double.tryParse(v ?? '');
+                        return value == null || value < 0 ? 'Detection limit inahitajika' : null;
+                      }
+                      return null;
+                    },
+                  ),
+                if (_qaRole == 'primary')
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Result is below detection limit'),
+                    value: _belowDetection,
+                    onChanged: (value) => setState(() => _belowDetection = value ?? false),
+                  ),
+                if (_qaRole == 'standard') ...[
+                  TextFormField(
+                    controller: _certifiedValue,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(labelText: 'Certified value'),
+                    validator: (v) {
+                      if (_qaRole != 'standard') return null;
+                      final value = double.tryParse(v ?? '');
+                      return value == null || value <= 0 ? 'Weka certified value chanya' : null;
+                    },
+                  ),
+                  TextFormField(
+                    controller: _tolerance,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(labelText: 'Control tolerance (%)'),
+                    validator: (v) {
+                      final value = double.tryParse(v ?? '');
+                      return value == null || value <= 0 || value > 100
+                          ? 'Tolerance iwe zaidi ya 0 hadi 100%' : null;
+                    },
+                  ),
+                ],
+                if (_qaRole == 'duplicate')
+                  TextFormField(
+                    controller: _duplicateOf,
+                    decoration: const InputDecoration(labelText: 'Primary interval UUID'),
+                    validator: (v) => _qaRole == 'duplicate' && (v == null || v.trim().length != 36)
+                        ? 'Weka UUID ya primary assay interval' : null,
+                  ),
+              ],
             ],
             if (_type == 'orientation') ...[
               TextFormField(

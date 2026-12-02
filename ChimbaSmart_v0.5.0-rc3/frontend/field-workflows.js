@@ -15,6 +15,12 @@ async function loadProjects(){
   if(!projects.length)return;
   if(!projects.some(p=>p.id===S.pid))S.pid=projects[0].id;
   selector.value=S.pid;
+  const project=projects.find(p=>p.id===S.pid);
+  if(project){
+    $('#projectCrs').value=project.projected_crs||'auto';
+    $('#projectUnits').value=project.coordinate_units||'metres';
+    $('#projectElevationDatum').value=project.elevation_datum||'unknown';
+  }
 }
 
 async function sampleRows(){
@@ -270,6 +276,33 @@ function renderSurfaceMeshes3D(meshes){
   for(const face of faces){ctx.beginPath();face.pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.fillStyle=`hsla(${(face.index*67+195)%360},58%,48%,.72)`;ctx.fill();ctx.strokeStyle='rgba(20,40,30,.16)';ctx.stroke()}
   ctx.fillStyle='#14211b';ctx.font='16px sans-serif';ctx.fillText('GemPy · 3D geological contact surfaces · buruta kuzungusha',18,28);ctx.font='12px sans-serif';ctx.fillText(`${meshes.length} surfaces · ${faces.length} triangles zinazoonyeshwa`,18,48);
 }
+function renderERTSection(result){
+  const canvas=$('#ertSection'),centres=result?.mesh_cell_centres||[],values=result?.model_resistivity_ohm_m||[],electrodes=result?.electrode_positions||[];
+  if(!centres.length||centres.length!==values.length){canvas.hidden=true;return}
+  const points=centres.map((point,index)=>({point:point.map(Number),value:Number(values[index])}))
+    .filter(row=>row.point.length>=2&&row.point.every(Number.isFinite)&&Number.isFinite(row.value)&&row.value>0);
+  if(!points.length){canvas.hidden=true;return}
+  const verticalIndex=points.some(row=>row.point.length>2)&&Math.max(...points.map(row=>row.point[2]))-Math.min(...points.map(row=>row.point[2]))>1e-8?2:1;
+  const xs=points.map(row=>row.point[0]),zs=points.map(row=>row.point[verticalIndex]),logs=points.map(row=>Math.log10(row.value));
+  const x0=Math.min(...xs),x1=Math.max(...xs),z0=Math.min(...zs),z1=Math.max(...zs),v0=Math.min(...logs),v1=Math.max(...logs);
+  const px=x=>70+(x-x0)/Math.max(x1-x0,1e-9)*760,py=z=>75+(z1-z)/Math.max(z1-z0,1e-9)*390;
+  canvas.width=900;canvas.height=520;canvas.hidden=false;
+  const ctx=canvas.getContext('2d');ctx.clearRect(0,0,900,520);ctx.fillStyle='#f4f7f5';ctx.fillRect(0,0,900,520);
+  for(const row of points){
+    const ratio=v1===v0 ? 0.5 : (Math.log10(row.value)-v0)/(v1-v0);
+    ctx.fillStyle=`hsl(${240-240*ratio} 75% 48%)`;
+    ctx.beginPath();ctx.arc(px(row.point[0]),py(row.point[verticalIndex]),4,0,Math.PI*2);ctx.fill();
+  }
+  for(const electrode of electrodes){
+    if(!Array.isArray(electrode)||electrode.length<2)continue;
+    const ex=Number(electrode[0]),ez=Number(electrode[verticalIndex]??electrode[1]);
+    if(!Number.isFinite(ex)||!Number.isFinite(ez))continue;
+    ctx.fillStyle='#172c24';ctx.beginPath();ctx.arc(px(ex),py(ez),4,0,Math.PI*2);ctx.fill();
+  }
+  ctx.fillStyle='#14211b';ctx.font='15px sans-serif';ctx.fillText('Measured-data ERT resistivity section · pyGIMLi cells',18,28);
+  ctx.font='12px sans-serif';ctx.fillText('X: project coordinates · vertical: mesh coordinate · colour: resistivity Ω·m (log scale)',18,48);
+  ctx.fillText(`${points.length} model cells · ${electrodes.length} electrode positions`,18,505);
+}
 $('#blockModel3d').addEventListener('pointerdown',event=>{blockModelDrag={x:event.clientX,y:event.clientY};event.currentTarget.setPointerCapture(event.pointerId)});
 $('#blockModel3d').addEventListener('pointermove',event=>{if(!blockModelDrag)return;const dx=event.clientX-blockModelDrag.x,dy=event.clientY-blockModelDrag.y;blockModelDrag={x:event.clientX,y:event.clientY};blockModelRotation.y+=dx*.008;blockModelRotation.x=Math.max(-1.5,Math.min(1.5,blockModelRotation.x+dy*.008));if(window.lastResourceBlocks)renderBlockModel3D(window.lastResourceBlocks);else if(window.lastSurfaceMeshes)renderSurfaceMeshes3D(window.lastSurfaceMeshes)});
 $('#blockModel3d').addEventListener('pointerup',()=>blockModelDrag=null);
@@ -282,13 +315,14 @@ $('#jobEngine').addEventListener('change',()=>{
   const needsDip=resource||selectedEngine==='gempy'||selectedEngine==='loopstructural';
   $('#resourceOptions').hidden=!resource;$('#drillOptions').hidden=!needsDip;$('#ertOptions').hidden=!ert;$('#jobSampleType').disabled=needsDrillholes||ert||selectedEngine==='orientation';$('#jobSampleTypeLabel').hidden=needsDrillholes||ert||selectedEngine==='orientation';
   $('#jobGrid').hidden=true;if(!resource)$('#blockModel3d').hidden=true;
+  $('#ertSection').hidden=true;if(ert)refreshErtSurveyOptions();
 });
 
 /* ---- shared helpers: records known on this device (server copy + not-yet-synced queue) ---- */
 async function knownPayloads(type){
   const found=new Map();
-  for(const item of await all('serverRecords'))if(item.record?.project_id===S.pid&&item.record.record_type===type)found.set(item.record.record_uuid,item.record.payload||{});
-  for(const record of await q())if(record.record_type===type)found.set(record.record_uuid,record.payload||{});
+  for(const item of await all('serverRecords'))if(item.record?.project_id===S.pid&&item.record.record_type===type)found.set(item.record.record_uuid,{...(item.record.payload||{}),_record_uuid:item.record.record_uuid});
+  for(const record of await q())if(record.record_type===type)found.set(record.record_uuid,{...(record.payload||{}),_record_uuid:record.record_uuid});
   return [...found.values()];
 }
 
@@ -351,6 +385,20 @@ async function checkReadiness(){
   }catch(error){box.textContent=error.message}
 }
 
+async function refreshErtSurveyOptions(){
+  const select=$('#ertSavedSurveyId');
+  if(!select||!S.pid||!S.tok||!navigator.onLine)return;
+  const keep=select.value;
+  try{
+    const data=await(await api(`/projects/${encodeURIComponent(S.pid)}/geology-data`)).json();
+    const rows=data.geophysical_surveys||[];
+    select.innerHTML='<option value="">Manual input / forward demo only</option>'+rows.map(row=>
+      `<option value="${esc(row.survey_id)}">${esc(row.survey_id)} · ${esc(row.array_type||'array?')} · ${Number(row.electrode_spacing_m||0)} m</option>`
+    ).join('');
+    if(rows.some(row=>row.survey_id===keep))select.value=keep;
+  }catch(error){select.innerHTML='<option value="">ERT survey load failed</option>';select.dataset.error=error.message}
+}
+
 function renderJobResult(job){
   const resultBox=$('#analysisResult'),engine=job.engine,sampleType=job.params?.sample_type||'';
     const warnings=job.warnings||job.result?.warnings||[];
@@ -368,8 +416,16 @@ function renderJobResult(job){
       const rows=job.result?.composites||[];
       body=`<b>Downhole composites — imekamilika</b><p>Composites: ${rows.length} · urefu: ${Number(job.result?.composite_length_m||0)} m · input hash: ${esc(job.input_hash||'')}</p><table><tr><th>Shimo</th><th>From–To (m)</th><th>Grade</th><th>Coverage</th></tr>${rows.slice(0,100).map(x=>`<tr><td>${esc(x.hole_id)}</td><td>${Number(x.from_m).toFixed(2)}–${Number(x.to_m).toFixed(2)}</td><td>${x.grade==null?'—':Number(x.grade).toFixed(3)+' '+esc(x.unit)}</td><td>${(Number(x.coverage)*100).toFixed(0)}%</td></tr>`).join('')}</table>${rows.length>100?'<p>Inaonyesha rekodi 100 za kwanza; jumla imeonyeshwa juu.</p>':''}`;
     }else if(job.status==='done'&&engine==='pygimli'){
-      const rows=(job.result?.rhoa||[]).map((v,i)=>{const m=(job.params?.measurements||[])[i]||{};return `<tr><td>${i+1}</td><td>${esc([m.a,m.b,m.m,m.n].join(','))}</td><td>${Number(v).toFixed(2)}</td></tr>`}).join('');
-      body=`<b>pyGIMLi — forward simulation pekee</b><p><b>Haifanyi inversion ya data halisi.</b> Resistivity hizi zimetokana na modeli ya awali uliyoingiza; si tafsiri ya vipimo vya uwandani.</p><p>Electrodes: ${esc(job.result?.electrode_count)} · Vipimo: ${esc(job.result?.measurement_count)}</p><table><tr><th>#</th><th>a,b,m,n</th><th>ρa (Ω·m)</th></tr>${rows}</table>`;
+      const inversion=job.result?.analysis_type==='measured_data_inversion';
+      const model=job.result?.model_resistivity_ohm_m||[];
+      const rows=(job.result?.measured_rhoa||job.result?.rhoa||[]).map((v,i)=>{
+        const m=(job.result?.quadrupoles||job.params?.measurements||[])[i]||{};
+        return `<tr><td>${i+1}</td><td>${esc([m.a,m.b,m.m,m.n].join(','))}</td><td>${Number(v).toFixed(3)}</td></tr>`;
+      }).join('');
+      body=inversion
+        ?`<b>pyGIMLi — measured-data inversion</b><p>Resistivity cells: ${model.length} · χ²: ${job.result?.chi2==null?'—':Number(job.result.chi2).toFixed(3)} · relative RMS: ${job.result?.relative_rms_percent==null?'—':Number(job.result.relative_rms_percent).toFixed(2)+'%'}</p><p>Mesh cells: ${Number(job.result?.mesh_cell_count||0)} · Measurements: ${Number(job.result?.measurement_count||0)} · CRS: ${esc(job.result?.crs||'')} · input hash: ${esc(job.input_hash||'')}</p><p class="note">Model cell values are estimates; this interface does not claim field validation or expert interpretation.</p><table><tr><th>#</th><th>A/B/M/N</th><th>Measured ρa (Ω·m)</th></tr>${rows}</table>`
+        :`<b>pyGIMLi — synthetic forward simulation only</b><p>Resistivity values are model responses, not field measurements or an inversion result.</p><p>Electrodes: ${esc(job.result?.electrode_count)} · Measurements: ${esc(job.result?.measurement_count)}</p><table><tr><th>#</th><th>A/B/M/N</th><th>Simulated ρa (Ω·m)</th></tr>${rows}</table>`;
+      if(inversion)renderERTSection(job.result);
     }else if(job.status==='done'&&(engine==='gempy'||engine==='loopstructural')){
       const meshes=job.result?.surface_meshes||[];
       body=`<b>3D geological model — ${engine==='gempy'?'GemPy':'LoopStructural'}</b><p>Surfaces: ${meshes.length} · ${esc((job.result?.surface_names||[]).join(', '))}</p><p>Input hash: ${esc(job.input_hash||'')} · CRS: ${esc(job.result?.crs||'')}</p>`;
@@ -378,7 +434,8 @@ function renderJobResult(job){
       body=`<b>${esc(job.engine)} — imekamilika</b><p>${esc(job.result?.trend?.msg||job.result?.method||'Matokeo yamepatikana.')}</p><p>Sample type: ${esc(sampleType||'')} · input hash: ${esc(job.input_hash||'')}</p>`;
       renderGrid(job.result?.values);
     }else body=`<b>Kazi ${esc(job.status)}</b><p>${esc(job.error||'Hakuna maelezo ya ziada.')}</p>`;
-    resultBox.innerHTML=body+(warnings.length?`<p><b>Maonyo:</b><br>${warnings.map(esc).join('<br>')}</p>`:'');
+    resultBox.innerHTML=body+(warnings.length?`<p><b>Maonyo:</b><br>${warnings.map(esc).join('<br>')}</p>`:'')
+      +(job.id?`<button class="btn o" type="button" data-job-report="${esc(job.id)}">Pakua ripoti ya job hii (PDF)</button>`:'');
 }
 
 async function loadRecentJobs(){
@@ -415,19 +472,25 @@ async function runAnalysis(){
     }else if(engine==='orientation'||engine==='downhole_composite'){
       params=engine==='downhole_composite'?{composite_length_m:1,minimum_coverage:.8}:{};
     }else if(engine==='pygimli'){
-      const electrodes=parseNumberLines($('#ertElectrodes').value,2,3,'Electrodes').map(p=>[p[0],p[1],p[2]??0]);
-      if(electrodes.length<4)throw new Error('ERT inahitaji electrodes 4 au zaidi.');
       const analysisType=$('#ertAnalysisType').value;
-      const measurements=parseNumberLines($('#ertMeasurements').value,4,5,'Vipimo').map(p=>{
-        const indices=p.slice(0,4);
-        if(!indices.every(Number.isInteger)||indices.some(i=>i<0||i>=electrodes.length))throw new Error('Nambari za electrode kwenye vipimo ziwe nzima na ndani ya orodha ya electrodes.');
-        const rhoa=p.length===5?p[4]:null;
-        if(analysisType==='inversion'&&rhoa===null)throw new Error('Kwa measured-data inversion, ongeza apparent resistivity kama thamani ya 5 kwenye kila mstari wa kipimo.');
-        if(rhoa!==null&&(!Number.isFinite(rhoa)||rhoa<=0))throw new Error('Apparent resistivity lazima iwe namba zaidi ya sifuri.');
-        return{a:indices[0],b:indices[1],m:indices[2],n:indices[3],rhoa};
-      });
-      if(!measurements.length)throw new Error('Weka angalau kipimo kimoja.');
-      params={analysis_type:analysisType==='inversion'?'inversion':'forward',electrodes,measurements};
+      const surveyId=$('#ertSavedSurveyId').value;
+      const relativeError=Number($('#ertRelativeError').value);
+      if(!Number.isFinite(relativeError)||relativeError<=0||relativeError>0.5)throw new Error('Relative error lazima iwe zaidi ya 0 hadi 0.5.');
+      if(surveyId){
+        params={analysis_type:analysisType,survey_id:surveyId,relative_error:relativeError};
+      }else{
+        if(analysisType==='inversion')throw new Error('Measured-data inversion inahitaji ERT survey iliyohifadhiwa ili data, CRS na provenance vihashishwe. Manual input inaruhusiwa kwa forward demonstration pekee.');
+        const electrodes=parseNumberLines($('#ertElectrodes').value,3,3,'Electrodes');
+        if(electrodes.length<4)throw new Error('ERT inahitaji electrodes 4 au zaidi.');
+        const coordinates=electrodes.map(p=>[p[0],p[1],p[2]]);
+        const measurements=parseNumberLines($('#ertMeasurements').value,4,5,'Vipimo').map(p=>{
+          const indices=p.slice(0,4);
+          if(!indices.every(Number.isInteger)||indices.some(i=>i<0||i>=coordinates.length))throw new Error('Nambari za electrode kwenye vipimo ziwe nzima na ndani ya orodha ya electrodes.');
+          return{a:indices[0],b:indices[1],m:indices[2],n:indices[3],...(p.length===5?{rhoa:p[4]}:{})};
+        });
+        if(!measurements.length)throw new Error('Weka angalau kipimo kimoja.');
+        params={analysis_type:'forward',electrodes:coordinates,measurements,relative_error:relativeError,synthetic_demo:true};
+      }
     }else if(engine==='gempy'||engine==='loopstructural'){
       params={derive_from_drillholes:true,extent_padding_m:10,resolution:[20,20,20],dip_convention:$('#drillDipConvention').value,allow_survey_extrapolation:true};
     }else{
@@ -440,7 +503,7 @@ async function runAnalysis(){
       params={sample_type:sampleType};
     }
     resultBox.textContent='Kazi imetumwa. Inasubiri matokeo…';
-    $('#jobGrid').hidden=true;$('#blockModel3d').hidden=true;window.lastResourceBlocks=null;window.lastSurfaceMeshes=null;
+    $('#jobGrid').hidden=true;$('#blockModel3d').hidden=true;$('#ertSection').hidden=true;window.lastResourceBlocks=null;window.lastSurfaceMeshes=null;
     const queued=await(await api('/jobs',{method:'POST',body:JSON.stringify({project_id:S.pid,engine,params})})).json();
     let job=null;
     for(let attempt=0;attempt<180;attempt++){
@@ -469,7 +532,7 @@ show=(name,back)=>{
   originalShow(name,back);
   if(name==='mysamples')renderSamples();
   if(name==='holes')renderHoles();
-  if(name==='analysis')loadRecentJobs();
+  if(name==='analysis'){loadRecentJobs();refreshErtSurveyOptions()}
   if(name==='add')refreshNextId();
 };
 const originalEnsure=ensure;
@@ -489,9 +552,11 @@ document.addEventListener('chimba-ready',async()=>{
   try{await loadProjects()}catch(error){if(navigator.onLine)$('#qn').textContent=error.message}
   $('#projectSelect').addEventListener('change',async event=>{
     S.pid=event.target.value;
+    await loadProjects();
     await sync();
     await renderSamples();
     await refreshConflicts();
+    await refreshErtSurveyOptions();
   });
   $('#sampleSearch').addEventListener('input',renderSamples);
   $('#sampleTypeFilter').addEventListener('change',renderSamples);
@@ -580,6 +645,17 @@ document.addEventListener('chimba-ready',async()=>{
   $('#intervalKind').addEventListener('change',()=>{
     const assay=$('#intervalKind').value==='assay';$('#intervalAssayFields').hidden=!assay;$('#intervalLithologyFields').hidden=assay;
   });
+  $('#intervalQaRole').addEventListener('change',async()=>{
+    const role=$('#intervalQaRole').value,duplicate=$('#intervalDuplicateOf');
+    $('#intervalCertifiedValue').disabled=role!=='standard';
+    $('#intervalDuplicateOf').disabled=role!=='duplicate';
+    $('#intervalBelowDetection').disabled=role!=='primary';
+    if(role==='duplicate'){
+      const current=duplicate.value,rows=(await knownPayloads('interval')).filter(row=>row.kind==='assay'&&(row.qa_role||'primary')==='primary');
+      duplicate.innerHTML='<option value="">Choose primary interval</option>'+rows.map(row=>`<option value="${esc(row._record_uuid)}">${esc(row.hole_id)} ${Number(row.from_m).toFixed(2)}–${Number(row.to_m).toFixed(2)} m · ${Number(row.value_num).toFixed(3)} ${esc(row.unit||'')}</option>`).join('');
+      if(rows.some(row=>row._record_uuid===current))duplicate.value=current;
+    }
+  });
   $('#saveInterval').addEventListener('click',async()=>{
     try{
       const rawFrom=$('#intervalFrom').value,rawTo=$('#intervalTo').value;
@@ -588,12 +664,39 @@ document.addEventListener('chimba-ready',async()=>{
       if(!hole||![from,to].every(Number.isFinite)||from<0||to<=from)throw new Error('Weka hole ID na interval depth sahihi; to lazima izidi from.');
       const collar=(await knownPayloads('collar')).find(c=>String(c.hole_id).toUpperCase()===hole);
       if(collar&&to>Number(collar.depth_m)+1e-6)throw new Error(`Interval inazidi urefu wa shimo (${collar.depth_m} m).`);
-      const clash=(await knownPayloads('interval')).find(i=>String(i.hole_id).toUpperCase()===hole&&i.kind===kind&&from<Number(i.to_m)-1e-9&&to>Number(i.from_m)+1e-9);
+      const role=kind==='assay'?$('#intervalQaRole').value:'primary';
+      const clash=(await knownPayloads('interval')).find(i=>String(i.hole_id).toUpperCase()===hole&&i.kind===kind&&
+        (kind==='lithology'||role==='primary'&&(i.qa_role||'primary')==='primary')&&from<Number(i.to_m)-1e-9&&to>Number(i.from_m)+1e-9);
       if(clash)throw new Error(`Interval inagongana na ${clash.from_m}–${clash.to_m} m (${kind==='assay'?'assay':'lithology'}) iliyopo tayari.`);
       if(kind==='assay'){
         const grade=Number($('#intervalGrade').value);if(!Number.isFinite(grade)||grade<0)throw new Error('Grade ya assay iwe namba isiyo hasi.');
-        await queueDrillholeRecord('interval',{hole_id:hole,from_m:from,to_m:to,kind:'assay',value_num:grade,value_text:null,unit:'g/t'});
-        $('#intervalGrade').value='';
+        const unit=$('#intervalUnit').value.trim(),batch=$('#intervalBatch').value.trim()||null;
+        const rawLimit=$('#intervalDetectionLimit').value,limit=rawLimit===''?null:Number(rawLimit);
+        const rawCertified=$('#intervalCertifiedValue').value,certified=rawCertified===''?null:Number(rawCertified);
+        const rawTolerance=$('#intervalTolerance').value,tolerance=rawTolerance===''?10:Number(rawTolerance);
+        if(!unit)throw new Error('Weka assay unit halisi; mfumo hautabadilisha units kimyakimya.');
+        if(limit!==null&&(!Number.isFinite(limit)||limit<0))throw new Error('Detection limit lazima iwe namba isiyo hasi.');
+        if(!Number.isFinite(tolerance)||tolerance<=0||tolerance>100)throw new Error('Tolerance iwe zaidi ya 0 hadi 100%.');
+        const payload={hole_id:hole,from_m:from,to_m:to,kind:'assay',value_num:grade,value_text:null,unit,qa_role:role,batch_id:batch,tolerance_pct:tolerance};
+        if(role==='primary'){
+          const below=$('#intervalBelowDetection').checked;
+          if(below&&(limit===null||grade>limit))throw new Error('Assay below detection inahitaji detection limit inayofunika raw value.');
+          payload.below_detection=below;
+          if(limit!==null)payload.detection_limit=limit;
+        }else if(role==='blank'){
+          if(limit===null)throw new Error('Blank inahitaji detection limit.');
+          payload.detection_limit=limit;
+        }else if(role==='standard'){
+          if(certified===null||!Number.isFinite(certified)||certified<=0)throw new Error('Standard inahitaji certified value chanya.');
+          payload.certified_value=certified;
+        }else{
+          const reference=$('#intervalDuplicateOf').value;
+          if(!reference)throw new Error('Chagua primary interval ya kulinganisha duplicate.');
+          payload.duplicate_of_interval_uuid=reference;
+        }
+        await queueDrillholeRecord('interval',payload);
+        ['#intervalGrade','#intervalBatch','#intervalDetectionLimit','#intervalCertifiedValue'].forEach(id=>$(id).value='');
+        $('#intervalBelowDetection').checked=false;$('#intervalDuplicateOf').value='';
       }else{
         const lithology=$('#intervalLithology').value.trim();if(!lithology)throw new Error('Weka jina la lithology/domain.');
         await queueDrillholeRecord('interval',{hole_id:hole,from_m:from,to_m:to,kind:'lithology',value_num:null,value_text:lithology,unit:'g/t'});
@@ -608,6 +711,17 @@ document.addEventListener('chimba-ready',async()=>{
     const button=event.target.closest('[data-job]');if(!button)return;
     try{renderJobResult(await(await api(`/jobs/${encodeURIComponent(button.dataset.job)}`)).json());$('#analysisResult').scrollIntoView({behavior:'smooth'})}
     catch(error){$('#analysisResult').innerHTML=`<p class="msg">${esc(error.message)}</p>`}
+  });
+  $('#analysisResult').addEventListener('click',async event=>{
+    const button=event.target.closest('[data-job-report]');if(!button)return;
+    button.disabled=true;
+    try{
+      const response=await api(`/jobs/${encodeURIComponent(button.dataset.jobReport)}/report.pdf`);
+      const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement('a');
+      link.href=url;link.download=`chimbasmart-job-${button.dataset.jobReport}.pdf`;link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),60000);
+    }catch(error){$('#analysisResult').insertAdjacentHTML('beforeend',`<p class="msg">${esc(error.message)}</p>`)}
+    finally{button.disabled=false}
   });
   $('#useNextId').addEventListener('click',()=>{const next=$('#useNextId').dataset.next;if(next)$('#id').value=next});
   refreshNextId();

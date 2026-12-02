@@ -19,6 +19,65 @@ def _waives(waivers,control_batch,sample_batches,sample_without_batch):
   for waiver in waivers
  )
 
+def _interval_qaqc(intervals,waivers):
+ rows=[dict(row) for row in intervals]
+ by_uuid={row['record_uuid']:row for row in rows if row.get('record_uuid')}
+ controls=[]; checks=[]
+ for row in rows:
+  if row.get('kind')!='assay' or row.get('qa_role','primary')=='primary':
+   continue
+  role=row.get('qa_role')
+  status='unresolved'; detail='control fields are incomplete'
+  value=row.get('value_num')
+  if role=='blank':
+   limit=row.get('detection_limit')
+   if value is not None and limit is not None:
+    status='pass' if value<=limit else 'fail'
+    detail=f'blank={value}, detection_limit={limit}'
+  elif role=='standard':
+   certified=row.get('certified_value')
+   if value is not None and certified is not None and certified>0:
+    deviation=abs(value-certified)/certified*100
+    status='pass' if deviation<=row.get('tolerance_pct',10) else 'fail'
+    detail=f'deviation_pct={deviation:.3f}'
+  elif role=='duplicate':
+   reference=by_uuid.get(row.get('duplicate_of_interval_uuid'))
+   if reference and reference.get('qa_role','primary')=='primary' and reference.get('unit')==row.get('unit') and not reference.get('below_detection'):
+    reference_value=reference.get('value_num')
+    if value is not None and reference_value is not None:
+     denominator=(abs(value)+abs(reference_value))/2
+     rpd=abs(value-reference_value)/denominator*100 if denominator else 0.0
+     status='pass' if rpd<=row.get('tolerance_pct',10) else 'fail'
+     detail=f'RPD_pct={rpd:.3f}; reference={reference.get("record_uuid")}'
+   else:
+    detail='referenced primary assay interval is missing or incompatible'
+  check={
+   'source':'downhole_interval','record_uuid':row.get('record_uuid'),
+   'hole_id':row.get('hole_id'),'role':role,
+   'batch_id':_batch(row.get('batch_id')),'status':status,'detail':detail,
+  }
+  controls.append(check); checks.append(check)
+ for row in rows:
+  if row.get('kind')!='assay' or row.get('qa_role','primary')!='primary':
+   continue
+  batch=_batch(row.get('batch_id'))
+  relevant=[control for control in controls
+            if control['batch_id'] is None or batch is None or control['batch_id']==batch]
+  blocking=[control for control in relevant if control['status']!='pass']
+  waived=[control for control in blocking if _waives(
+   waivers,control['batch_id'],{batch} if batch else set(),batch is None)]
+  unwaived=[control for control in blocking if control not in waived]
+  if unwaived:
+   row['qa_status']='blocked'
+  elif waived:
+   row['qa_status']='waived'
+  elif relevant:
+   row['qa_status']='pass'
+  else:
+   row['qa_status']='not_assessed'
+  row['qa_control_record_uuids']=[control['record_uuid'] for control in relevant]
+ return rows,checks
+
 def build(db,project):
  pid=project.id; q=lambda M: db.query(M).filter_by(project_id=pid).order_by(M.id).all()
  C,S,I,O,SM,A,D,GS,GE,EE,EM=q(Collar),q(Survey),q(Interval),q(Orientation),q(Sample),q(Assay),q(DensityMeasurement),q(GeologicalStructure),q(GeophysicalSurvey),q(ERTElectrode),q(ERTMeasurement)
@@ -28,6 +87,8 @@ def build(db,project):
  epsg=None
  if coords:
   epsg=f"EPSG:{geo.projected_epsg(sum(x for x,y in coords)/len(coords),sum(y for x,y in coords)/len(coords),project.projected_crs)}"
+ elif project.projected_crs and project.projected_crs not in ('auto','arc1960'):
+  epsg=project.projected_crs
  def xy(lat,lon): return geo.to_projected(lat,lon,epsg)[:2]
  assays_by={}
  for a in A: assays_by.setdefault(a.sample_id,[]).append(a)
@@ -53,6 +114,9 @@ def build(db,project):
    elif len(distinct)>1: status='not_assessed'; detail='Primary assays nyingi zinapingana; duplicate haiwezi kulinganishwa'
    else: status='pending'; detail='primary assay haijafika'
   qa_checks.append({'sample_id':a.sample_id,'role':role,'batch_id':_batch(a.batch_id),'status':status,'detail':detail,'record_uuid':a.record_uuid})
+ interval_rows,interval_qa_checks=_interval_qaqc(
+  [{**_d(interval),'record_uuid':interval.record_uuid} for interval in I],active_waivers)
+ qa_checks.extend(interval_qa_checks)
  samples=[]
  below_detection_imputed_count=0
  qa_blocked_sample_count=0
@@ -127,12 +191,23 @@ def build(db,project):
   processing_warnings.append(f'QA/QC imezuia grades za sampuli {qa_blocked_sample_count} kutokana na batch/control zinazohusika.')
  if qa_waived_sample_count:
   processing_warnings.append(f'Waiver ya QA/QC imeruhusu matumizi ya sampuli {qa_waived_sample_count}; angalia sababu na mkaguzi kwenye rekodi za mradi.')
+ interval_primaries=[row for row in interval_rows if row.get('kind')=='assay' and row.get('qa_role','primary')=='primary']
+ interval_blocked=sum(row.get('qa_status')=='blocked' for row in interval_primaries)
+ interval_waived=sum(row.get('qa_status')=='waived' for row in interval_primaries)
+ interval_failures=sum(check['status']=='fail' for check in interval_qa_checks)
+ interval_unresolved=sum(check['status']=='unresolved' for check in interval_qa_checks)
+ if interval_blocked:
+  processing_warnings.append(f'QA/QC imezuia {interval_blocked} downhole assay intervals; intervals hizi hazitatumika katika compositing/resource estimation.')
+ if interval_waived:
+  processing_warnings.append(f'Waiver za QA/QC zimeruhusu {interval_waived} downhole assay intervals; angalia sababu na mkaguzi.')
+ if interval_failures or interval_unresolved:
+  processing_warnings.append(f'Downhole QA/QC controls: {interval_failures} failed, {interval_unresolved} unresolved; batch zisizotatuliwa zimezuiwa.')
  qa_waivers=[{
   'id':w.id,'batch_id':w.batch_id,'reason':w.reason,'created_by_username':w.created_by_username,
   'created_at':w.created_at,
  } for w in active_waivers]
  raw={
-  'crs':epsg,'collars':collars,'surveys':[_d(s) for s in S],'intervals':[_d(i) for i in I],
+  'crs':epsg,'collars':collars,'surveys':[_d(s) for s in S],'intervals':interval_rows,
   'orientations':[{**_d(o),'e':xy(o.lat,o.lon)[0],'n':xy(o.lat,o.lon)[1]} for o in O],'samples':samples,'assays':[_d(a) for a in A],
   'qa_checks':qa_checks,'qa_waivers':waiver_rows,
   'densities':[_d(density) for density in D],
@@ -152,6 +227,11 @@ def build(db,project):
  counts={
   'sample_count':len(samples),'below_detection_imputed_count':below_detection_imputed_count,
   'qa_blocked_sample_count':qa_blocked_sample_count,'qa_waived_sample_count':qa_waived_sample_count,
+  'downhole_assay_interval_count':len(interval_primaries),
+  'downhole_assay_interval_blocked_count':interval_blocked,
+  'downhole_assay_interval_waived_count':interval_waived,
+  'downhole_qaqc_control_failed_count':interval_failures,
+  'downhole_qaqc_control_unresolved_count':interval_unresolved,
   'qa_blocked_sample_counts_by_type':{
    kind:sum(1 for sample in samples if sample['kind']==kind and sample['qa_status']=='blocked')
    for kind in sorted({sample['kind'] for sample in samples})

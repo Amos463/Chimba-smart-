@@ -49,8 +49,26 @@ def test_resource_engine_creates_auditable_3d_blocks():
     assert result['above_cutoff']['tonnes']>0
     assert result['above_cutoff']['contained_gold_g']>0
     assert result['input_hash']=='resource-test-hash'
-    assert result['assumptions']['qa_qc_of_downhole_interval_assays_not_yet_integrated'] is True
+    assert result['assumptions']['downhole_qaqc_filtering_applied'] is True
+    assert 'qa_qc_of_downhole_interval_assays_not_yet_integrated' not in result['assumptions']
     assert any('Mineral Resource/Reserve estimate' in warning for warning in result['warnings'])
+
+
+def test_compositing_excludes_failed_controls_and_below_detection_intervals():
+    ds=_dataset()
+    dd1=next(row for row in ds['intervals'] if row['hole_id']=='DD1' and row['kind']=='assay')
+    dd1['qa_status']='blocked'
+    dd2=next(row for row in ds['intervals'] if row['hole_id']=='DD2' and row['kind']=='assay')
+    dd2['below_detection']=True
+    dd2['detection_limit']=0.2
+    dd2['qa_status']='pass'
+    ds['intervals'].append({
+        'hole_id':'DD1','from_m':0.0,'to_m':100.0,'kind':'assay','value_num':1.0,
+        'unit':'g/t','qa_role':'blank','batch_id':'B1','detection_limit':0.01,
+    })
+    composites=build_composites(ds,10,0.8)
+    assert {row['hole_id'] for row in composites}=={'DD3','DD4','DD5','DD6'}
+    assert len(composites)==40
 
 
 def test_resource_engine_rejects_missing_survey_and_missing_elevation():

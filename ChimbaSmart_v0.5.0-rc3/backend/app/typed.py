@@ -16,11 +16,31 @@ class SurveyIn(StrictFiniteModel):
 class IntervalIn(StrictFiniteModel):
  hole_id:str=Field(min_length=1,max_length=40); from_m:float=Field(ge=0); to_m:float; kind:Literal['assay','lithology']
  value_num:float|None=Field(None,ge=0); value_text:str|None=Field(None,max_length=200); unit:str='g/t'
+ qa_role:Literal['primary','blank','standard','duplicate']='primary'
+ batch_id:str|None=Field(None,max_length=100); detection_limit:float|None=Field(None,ge=0)
+ below_detection:bool=False; certified_value:float|None=Field(None,gt=0)
+ tolerance_pct:float=Field(default=10,gt=0,le=100)
+ duplicate_of_interval_uuid:str|None=Field(None,min_length=36,max_length=36)
  @model_validator(mode='after')
  def chk(self):
   if self.to_m<=self.from_m: raise ValueError('to_m lazima izidi from_m')
   if self.kind=='assay' and self.value_num is None: raise ValueError('assay inahitaji value_num')
   if self.kind=='lithology' and not self.value_text: raise ValueError('lithology inahitaji value_text')
+  if self.kind=='lithology' and (self.qa_role!='primary' or self.batch_id or self.detection_limit is not None
+      or self.below_detection or self.certified_value is not None or self.duplicate_of_interval_uuid):
+   raise ValueError('QA/QC fields zinatumika kwenye assay intervals pekee')
+  if self.below_detection and (self.detection_limit is None or self.value_num>self.detection_limit):
+   raise ValueError('below_detection inahitaji detection_limit na value_num isiyozidi detection_limit')
+  if self.qa_role=='blank' and self.detection_limit is None:
+   raise ValueError('blank inahitaji detection_limit')
+  if self.qa_role=='standard' and self.certified_value is None:
+   raise ValueError('standard inahitaji certified_value')
+  if self.qa_role=='duplicate' and not self.duplicate_of_interval_uuid:
+   raise ValueError('duplicate inahitaji duplicate_of_interval_uuid')
+  if self.qa_role!='standard' and self.certified_value is not None:
+   raise ValueError('certified_value ni ya standard tu')
+  if self.qa_role!='duplicate' and self.duplicate_of_interval_uuid:
+   raise ValueError('duplicate_of_interval_uuid ni ya duplicate tu')
   return self
 class OrientationIn(StrictFiniteModel):
  lat:float=Field(ge=-90,le=90); lon:float=Field(ge=-180,le=180); strike_deg:float=Field(ge=0,le=360); dip_deg:float=Field(ge=0,le=90)
@@ -122,10 +142,12 @@ class ERTMeasurementIn(StrictFiniteModel):
     @model_validator(mode='after')
     def four_points(self):
         indices=[self.a_index,self.b_index,self.m_index,self.n_index]
-        if any(v is None for v in indices) and not all(v is None for v in indices):
+        if any(v is None for v in indices):
             raise ValueError('A/B/M/N electrode indices lazima zitumwe zote')
-        if all(v is not None for v in indices) and len(set(indices))!=4:
+        if len(set(indices))!=4:
             raise ValueError('A/B/M/N lazima ziwe electrodes tofauti')
+        if self.voltage_v==0:
+            raise ValueError('voltage_v haiwezi kuwa sifuri')
         if self.apparent_resistivity_ohm_m is None and (self.current_a is None or self.voltage_v is None):
             raise ValueError('Weka apparent_resistivity_ohm_m au current_A + voltage_V')
         return self
@@ -177,6 +199,20 @@ def project(db,item):
   sid=d.survey_id.strip().upper()
   if not db.query(GeophysicalSurvey).filter_by(project_id=pid,survey_id=sid).first():
    return ('ERT survey haipo bado; tuma ert_survey kwanza',True)
+  electrode_rows=db.query(ERTElectrode).filter_by(project_id=pid,survey_id=sid).all()
+  if not electrode_rows:
+   return ('ERT electrodes hazijafika bado; tuma electrode records kwanza',True)
+  electrode_indexes={row.electrode_index for row in electrode_rows}
+  if any(index not in electrode_indexes for index in (d.a_index,d.b_index,d.m_index,d.n_index)):
+   return ('A/B/M/N index lazima zilingane na electrode_index zilizohifadhiwa',False)
+  duplicate=db.query(ERTMeasurement).filter_by(
+      project_id=pid,survey_id=sid,a_index=d.a_index,b_index=d.b_index,
+      m_index=d.m_index,n_index=d.n_index).first()
+  if duplicate:
+   return ('A/B/M/N configuration hii tayari ipo kwenye survey',False)
+  if d.sequence is not None and db.query(ERTMeasurement).filter_by(
+      project_id=pid,survey_id=sid,sequence=d.sequence).first():
+   return ('sequence hii tayari ipo kwenye survey',False)
   db.add(ERTMeasurement(project_id=pid,record_uuid=u,survey_id=sid,sequence=d.sequence,
       a_index=d.a_index,b_index=d.b_index,m_index=d.m_index,n_index=d.n_index,
       electrode_a=d.electrode_a,electrode_b=d.electrode_b,electrode_m=d.electrode_m,electrode_n=d.electrode_n,
@@ -207,8 +243,24 @@ def project(db,item):
   if db.query(Survey).filter_by(project_id=pid,hole_id=hid,depth_m=d.depth_m).first(): return ('Survey depth hii tayari ipo kwa shimo hili',False)
   db.add(Survey(project_id=pid,record_uuid=u,hole_id=hid,depth_m=d.depth_m,azimuth_deg=d.azimuth_deg,dip_deg=d.dip_deg)); db.flush(); return None
  if d.to_m>c.depth_m+1e-6: return ('Kipande kinazidi urefu wa shimo',False)
- if db.query(Interval).filter(and_(Interval.project_id==pid,Interval.hole_id==hid,Interval.kind==d.kind,Interval.from_m<d.to_m,Interval.to_m>d.from_m)).first(): return ('Vipande vya aina moja vinagongana',False)
- db.add(Interval(project_id=pid,record_uuid=u,hole_id=hid,from_m=d.from_m,to_m=d.to_m,kind=d.kind,value_num=d.value_num,value_text=d.value_text,unit=d.unit)); db.flush(); return None
+ duplicate_of=d.duplicate_of_interval_uuid
+ if duplicate_of:
+  if duplicate_of==u: return ('Duplicate haiwezi kujirejelea yenyewe',False)
+  reference=db.query(Interval).filter_by(project_id=pid,record_uuid=duplicate_of,kind='assay',qa_role='primary').first()
+  if not reference: return ('Assay interval ya kulinganisha duplicate haipo bado',True)
+  if reference.unit!=d.unit: return ('Duplicate na assay ya kulinganisha lazima zitumie unit moja',False)
+  if reference.hole_id!=hid or abs(reference.from_m-d.from_m)>1e-6 or abs(reference.to_m-d.to_m)>1e-6:
+   return ('Duplicate lazima irejee assay interval ileile ya shimo/kina',False)
+ if d.kind=='lithology' or d.qa_role=='primary':
+  overlaps=db.query(Interval).filter(and_(Interval.project_id==pid,Interval.hole_id==hid,
+      Interval.kind==d.kind,Interval.from_m<d.to_m,Interval.to_m>d.from_m))
+  if d.kind=='assay': overlaps=overlaps.filter(Interval.qa_role=='primary')
+  if overlaps.first(): return ('Vipande vya aina moja vinagongana',False)
+ db.add(Interval(project_id=pid,record_uuid=u,hole_id=hid,from_m=d.from_m,to_m=d.to_m,kind=d.kind,
+     value_num=d.value_num,value_text=d.value_text,unit=d.unit,qa_role=d.qa_role,
+     batch_id=d.batch_id.strip().upper() if d.batch_id else None,detection_limit=d.detection_limit,
+     below_detection=d.below_detection,certified_value=d.certified_value,tolerance_pct=d.tolerance_pct,
+     duplicate_of_interval_uuid=duplicate_of)); db.flush(); return None
 
 TABLES={'collar':Collar,'survey':Survey,'interval':Interval,'orientation':Orientation,'sample':Sample,'assay':Assay,
         'density':DensityMeasurement,'structure':GeologicalStructure,'ert_survey':GeophysicalSurvey,
@@ -218,7 +270,8 @@ _COPY={
  'assay':('value_num','unit','lab_name','certificate_ref','method','detection_limit','qa_role','certified_value','tolerance_pct','batch_id','below_detection'),
  'collar':('kind','lat','lon','elevation_m','depth_m','gps_accuracy_m','elevation_source'),
  'survey':('depth_m','azimuth_deg','dip_deg'),
- 'interval':('from_m','to_m','kind','value_num','value_text','unit'),
+ 'interval':('from_m','to_m','kind','value_num','value_text','unit','qa_role','batch_id','detection_limit',
+             'below_detection','certified_value','tolerance_pct','duplicate_of_interval_uuid'),
  'orientation':('lat','lon','strike_deg','dip_deg','kind'),
  'density':('sample_id','hole_id','lat','lon','depth_m','density_t_m3','specific_gravity','method','domain','quality','provenance'),
  'structure':('kind','lat','lon','elevation_m','strike_deg','dip_deg','dip_direction_deg','confidence','domain','provenance','measurement_note'),
@@ -270,7 +323,19 @@ def reproject(db,pid,record_type,record_uuid,payload):
    if not c: return 'Collar ya shimo haipo'
    end=d.depth_m if record_type=='survey' else d.to_m
    if end>c.depth_m+1e-6: return 'Kina kinazidi urefu wa shimo'
-   if record_type=='interval' and db.query(Interval).filter(and_(Interval.project_id==pid,Interval.hole_id==row.hole_id,Interval.kind==d.kind,Interval.id!=row.id,Interval.from_m<d.to_m,Interval.to_m>d.from_m)).first(): return 'Vipande vya aina moja vinagongana'
+   if record_type=='interval' and (d.kind=='lithology' or d.qa_role=='primary'):
+    overlaps=db.query(Interval).filter(and_(Interval.project_id==pid,Interval.hole_id==row.hole_id,
+        Interval.kind==d.kind,Interval.id!=row.id,Interval.from_m<d.to_m,Interval.to_m>d.from_m))
+    if d.kind=='assay': overlaps=overlaps.filter(Interval.qa_role=='primary')
+    if overlaps.first(): return 'Vipande vya aina moja vinagongana'
+   if record_type=='interval' and d.duplicate_of_interval_uuid:
+    reference=db.query(Interval).filter_by(project_id=pid,record_uuid=d.duplicate_of_interval_uuid,kind='assay',qa_role='primary').first()
+    if not reference: return 'Assay interval ya kulinganisha duplicate haipo'
+    if reference.unit!=d.unit: return 'Duplicate na assay ya kulinganisha lazima zitumie unit moja'
+    if reference.record_uuid==row.record_uuid: return 'Duplicate haiwezi kujirejelea yenyewe'
+    if reference.hole_id!=row.hole_id or abs(reference.from_m-d.from_m)>1e-6 or abs(reference.to_m-d.to_m)>1e-6: return 'Duplicate lazima irejee assay interval ileile ya shimo/kina'
+   if record_type=='interval':
+    d.batch_id=d.batch_id.strip().upper() if d.batch_id else None
  for name in _COPY[record_type]:
   if record_type=='ert_survey' and name=='field_metadata_json':
    setattr(row,name,json.dumps(d.field_metadata,sort_keys=True) if d.field_metadata else None)

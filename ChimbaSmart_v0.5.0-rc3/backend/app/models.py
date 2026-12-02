@@ -62,6 +62,13 @@ class Interval(_Typed,Base):
     project_id:Mapped[str]=S(index=True); record_uuid:Mapped[str]=S(unique=True); hole_id:Mapped[str]=S(40,index=True)
     from_m:Mapped[float]=mapped_column(Float); to_m:Mapped[float]=mapped_column(Float); kind:Mapped[str]=S(20)
     value_num:Mapped[float|None]=mapped_column(Float,nullable=True); value_text:Mapped[str|None]=S(200,nullable=True); unit:Mapped[str]=S(20,default='g/t')
+    qa_role:Mapped[str]=S(20,default='primary',nullable=False)
+    batch_id:Mapped[str|None]=S(100,nullable=True)
+    detection_limit:Mapped[float|None]=mapped_column(Float,nullable=True)
+    below_detection:Mapped[bool]=mapped_column(Boolean,default=False,nullable=False)
+    certified_value:Mapped[float|None]=mapped_column(Float,nullable=True)
+    tolerance_pct:Mapped[float]=mapped_column(Float,default=10.0,nullable=False)
+    duplicate_of_interval_uuid:Mapped[str|None]=S(36,nullable=True)
 class Orientation(_Typed,Base):
     __tablename__='orientations'
     project_id:Mapped[str]=S(index=True); record_uuid:Mapped[str]=S(unique=True)
