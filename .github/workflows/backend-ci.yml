@@ -32,7 +32,7 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgis/postgis:16-3.4
@@ -128,7 +128,7 @@ jobs:
           BACKUP_DIR: ${{ runner.temp }}/chimbasmart-backup
         run: |
           set -eu
-          sudo apt-get install -y postgresql-client
+          sudo apt-get install -y postgresql-client-16
           libpq_url="${TEST_POSTGRES_URL/postgresql+psycopg:/postgresql:}"
           psql "$libpq_url" -v ON_ERROR_STOP=1 \
             -c "CREATE TABLE backup_acceptance (id integer PRIMARY KEY, marker text NOT NULL)" \
