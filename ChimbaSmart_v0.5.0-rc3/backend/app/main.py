@@ -14,7 +14,9 @@ from .engines import ENGINES,DISCLAIMER,quick
 from .engines.resource import derive_gempy_contacts,derive_loop_inputs
 from .csv_import import parse_drillhole_csv, MAX_BYTES
 from .db import Base,engine,get_db,SessionLocal
-from .models import User,Project,ProjectMember,Record,SyncConflict,Job,Attachment,Sample,Assay,QAWaiver,RefreshSession,PasswordResetToken,AuditEvent,utcnow
+from .models import (User,Project,ProjectMember,Record,SyncConflict,Job,Attachment,Sample,Assay,QAWaiver,
+                     RefreshSession,PasswordResetToken,AuditEvent,utcnow,DensityMeasurement,GeologicalStructure,
+                     GeophysicalSurvey,ERTElectrode,ERTMeasurement)
 from .schemas import *
 
 logger=logging.getLogger("chimbasmart.security")
@@ -414,12 +416,23 @@ def update_user_email(user_id:str,b:UserEmailIn,admin:User=Depends(current_user)
 
 @app.post('/projects',status_code=201)
 def new_project(b:ProjectIn,user:User=Depends(current_user),db:Session=Depends(get_db)):
-    p=Project(id=str(uuid.uuid4()),name=b.name,projected_crs=b.projected_crs,created_by=user.id); db.add(p); db.add(ProjectMember(project_id=p.id,user_id=user.id,role='owner')); db.commit()
-    return {'id':p.id,'name':p.name,'projected_crs':p.projected_crs}
+    p=Project(id=str(uuid.uuid4()),name=b.name,projected_crs=b.projected_crs,
+              mine_site_name=b.mine_site_name,country=b.country,location_name=b.location_name,
+              coordinate_units=b.coordinate_units,elevation_datum=b.elevation_datum,
+              boundaries_json=canon(b.boundaries) if b.boundaries is not None else None,
+              geological_metadata_json=canon(b.geological_metadata) if b.geological_metadata is not None else None,
+              created_by=user.id)
+    db.add(p); db.add(ProjectMember(project_id=p.id,user_id=user.id,role='owner')); db.commit()
+    return {'id':p.id,'name':p.name,'projected_crs':p.projected_crs,'mine_site_name':p.mine_site_name,
+            'country':p.country,'location_name':p.location_name,'coordinate_units':p.coordinate_units,
+            'elevation_datum':p.elevation_datum,'boundaries':json.loads(p.boundaries_json) if p.boundaries_json else None,
+            'geological_metadata':json.loads(p.geological_metadata_json) if p.geological_metadata_json else None}
 @app.get('/projects')
 def my_projects(user:User=Depends(current_user),db:Session=Depends(get_db)):
     q=db.query(Project) if user.role=='admin' else db.query(Project).join(ProjectMember,ProjectMember.project_id==Project.id).filter(ProjectMember.user_id==user.id)
-    return [{'id':p.id,'name':p.name,'projected_crs':p.projected_crs} for p in q.all()]
+    return [{'id':p.id,'name':p.name,'projected_crs':p.projected_crs,'mine_site_name':p.mine_site_name,
+             'country':p.country,'location_name':p.location_name,'coordinate_units':p.coordinate_units,
+             'elevation_datum':p.elevation_datum} for p in q.all()]
 @app.post('/projects/{pid}/members',status_code=201)
 def add_member(pid:str,b:MemberIn,request:Request,user:User=Depends(current_user),db:Session=Depends(get_db)):
     require_permission(db,user,pid,'manage_members')
@@ -470,6 +483,41 @@ def pull(project_id:str,cursor:int=0,limit:int=200,user:User=Depends(current_use
         next_cursor=rows[-1].id if rows else cursor)
 
 
+@app.post('/projects/{pid}/geology/csv-import')
+async def import_geological_csv(pid:str,request:Request,record_type:str=Form(...),file:UploadFile=File(...),user:User=Depends(current_user),db:Session=Depends(get_db)):
+    require_permission(db,user,pid,'sync')
+    allowed={'density','structure','ert_survey','ert_electrode','ert_measurement'}
+    if record_type not in allowed:
+        raise HTTPException(400,'Aina ya CSV ya jiolojia si sahihi')
+    raw=await file.read(MAX_BYTES+1)
+    if len(raw)>MAX_BYTES:
+        raise HTTPException(413,'CSV imezidi 10 MB')
+    parsed=parse_drillhole_csv(raw,record_type)
+    if not parsed['ok']:
+        raise HTTPException(422,detail={'message':'CSV ina makosa; hakuna rekodi iliyoingizwa.','row_count':parsed['row_count'],'errors':parsed['errors']})
+    now=datetime.now(timezone.utc); imported=[]
+    try:
+        for payload in parsed['rows']:
+            record_uuid=str(uuid.uuid4())
+            item=SimpleNamespace(project_id=pid,record_uuid=record_uuid,record_type=record_type,payload=payload)
+            problem=typed.project(db,item)
+            if problem:
+                raise ValueError(problem[0])
+            db.add(Record(project_id=pid,record_uuid=record_uuid,record_type=record_type,payload_json=canon(payload),
+                created_at_utc=now,updated_at_utc=now,created_by=user.id,device_id='csv-import',
+                source_method='csv_import',crs=payload.get('crs','EPSG:4326'),content_hash=sha(payload),
+                client_hash=None,server_version=1))
+            imported.append(record_uuid)
+        audit(db,request,'geology.csv_import',actor_id=user.id,project_id=pid,
+              resource_type='geological_csv',resource_id=record_type,
+              details={'record_type':record_type,'rows':len(imported),'filename':(file.filename or '')[:255]})
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(422,detail={'message':'Import imesitishwa; hakuna rekodi iliyohifadhiwa.','error':str(exc)[:500]}) from exc
+    return {'ok':True,'record_type':record_type,'imported':len(imported),'record_uuids':imported}
+
+
 @app.post('/projects/{pid}/drillholes/csv-import')
 async def import_drillhole_csv(pid:str,request:Request,record_type:str=Form(...),file:UploadFile=File(...),user:User=Depends(current_user),db:Session=Depends(get_db)):
     """Validate and atomically import one drillhole CSV (collar, survey, assay or lithology)."""
@@ -503,6 +551,21 @@ async def import_drillhole_csv(pid:str,request:Request,record_type:str=Form(...)
         raise HTTPException(422,detail={'message':'Import imesitishwa; hakuna rekodi iliyohifadhiwa. Hakiki CSV na utegemezi wa collar.', 'error':str(exc)[:500]}) from exc
     return {'ok':True,'record_type':record_type,'imported':len(imported),'record_uuids':imported,
             'detail':'CSV imeingizwa kwa transaction moja. Rekodi zimeongezwa kwenye historia ya mradi.'}
+
+@app.get('/projects/{pid}/geology-data')
+def geology_data(pid:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    project=need_member(db,user,pid)
+    ds=dataset.build(db,project)
+    return {
+        'project':ds['project_metadata'],
+        'densities':ds['densities'],
+        'structures':ds['structures'],
+        'geophysical_surveys':ds['geophysical_surveys'],
+        'ert_electrodes':ds['ert_electrodes'],
+        'ert_measurements':ds['ert_measurements'],
+        'input_hash':ds['input_hash'],
+    }
+
 
 @app.get('/projects/{pid}/samples')
 def list_project_samples(pid:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
@@ -759,8 +822,30 @@ def run_job(job_id):
                 ds['_loop_constraints']=params.get('constraints')
                 ds['_loop_extent']=params.get('extent')
         elif j.engine=='pygimli':
-            ds['_geophysics_electrodes']=params.get('electrodes')
-            ds['_geophysics_measurements']=params.get('measurements')
+            survey_id=params.get('survey_id')
+            electrodes=params.get('electrodes')
+            measurements=params.get('measurements')
+            if survey_id:
+                electrodes=[
+                    [float(r['easting']),float(r['northing']),float(r.get('elevation_m') or 0)]
+                    for r in ds.get('ert_electrodes',[]) if str(r.get('survey_id','')).upper()==str(survey_id).upper()
+                ]
+                measurements=[
+                    {k:r[k] for k in ('a_index','b_index','m_index','n_index','apparent_resistivity_ohm_m','current_a','voltage_v','quality') if r.get(k) is not None}
+                    for r in ds.get('ert_measurements',[]) if str(r.get('survey_id','')).upper()==str(survey_id).upper()
+                ]
+                measurements=[{
+                    'a':r.get('a_index'),'b':r.get('b_index'),'m':r.get('m_index'),'n':r.get('n_index'),
+                    'rhoa':r.get('apparent_resistivity_ohm_m'),
+                    'quality':r.get('quality','unknown'),
+                } for r in measurements]
+            ds['_geophysics_electrodes']=electrodes
+            ds['_geophysics_measurements']=[
+                {'a':r['a'],'b':r['b'],'m':r['m'],'n':r['n']} |
+                ({'rhoa':r['rhoa']} if r.get('rhoa') is not None else {})
+                for r in (measurements or [])
+                if all(r.get(k) is not None for k in ('a','b','m','n'))
+            ]
         j.input_hash=ds['input_hash']; j.engine_version=e.version
         warnings=list(dict.fromkeys([DISCLAIMER]+e.warnings+ds.get('processing_warnings',[])))
         j.warnings_json=json.dumps(warnings)
@@ -812,8 +897,17 @@ def engine_readiness(pid:str,user:User=Depends(current_user),db:Session=Depends(
                     constraints,bounds,_=derive_loop_inputs(contacts,ds.get('orientations',[]),extent)
                     local['_loop_constraints']=constraints; local['_loop_extent']=bounds
                 except ValueError as exc: problems.append(str(exc))
-        if name=='pygimli': problems.append('Inahitaji data ya ERT (electrodes na vipimo) unayoiingiza kwenye skrini ya Uchambuzi; haikusanywi shambani.')
-        elif not problems:
+        if name=='pygimli':
+            local['_geophysics_electrodes']=[
+                [float(r['easting']),float(r['northing']),float(r.get('elevation_m') or 0)]
+                for r in ds.get('ert_electrodes',[])
+            ]
+            local['_geophysics_measurements']=[
+                {'a':r['a_index'],'b':r['b_index'],'m':r['m_index'],'n':r['n_index']}
+                for r in ds.get('ert_measurements',[])
+                if all(r.get(k) is not None for k in ('a_index','b_index','m_index','n_index'))
+            ]
+        if not problems:
             try: problems.extend(e.validate(local))
             except Exception as exc: problems.append(f'Uthibitishaji umeshindwa: {exc}')
         if not e.adapter_ready: problems.append('Adapter ya engine hii haijaandikwa / haipatikani')

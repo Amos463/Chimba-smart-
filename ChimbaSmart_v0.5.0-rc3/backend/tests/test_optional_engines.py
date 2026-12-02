@@ -66,3 +66,23 @@ def test_pygimli_adapter_runs_ert_synthetic():
     result=engine.run(ds,{"electrodes":electrodes,"measurements":measurements})
     assert len(result["rhoa"])==3
     assert all(v>0 for v in result["rhoa"])
+
+
+def test_pygimli_measured_rhoa_inversion_runs():
+    pytest.importorskip("pygimli")
+    engine=ENGINES["pygimli"]
+    electrodes=[[-2,0,0],[-1,0,0],[0,0,0],[1,0,0],[2,0,0]]
+    measurements=[
+      {"a":0,"b":1,"m":3,"n":2,"rhoa":100.0,"quality":"good"},
+      {"a":0,"b":1,"m":2,"n":3,"rhoa":100.0,"quality":"good"},
+      {"a":3,"b":2,"m":1,"n":0,"rhoa":100.0,"quality":"good"},
+    ]
+    ds={"crs":"EPSG:32736","input_hash":"pygimli-inversion-test","orientations":[]}
+    result=engine.run(ds,{
+      "analysis_type":"inversion","electrodes":electrodes,"measurements":measurements,
+      "relative_error":0.03,"lambda":20,"max_iterations":3,
+    })
+    assert result["method"]=="pygimli_ert_measured_data_inversion"
+    assert result["inversion_supported"] is True
+    assert len(result["model_resistivity_ohm_m"])>0
+    assert result["mesh_cell_count"]>0

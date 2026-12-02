@@ -14,6 +14,13 @@ class Project(Base):
     __tablename__='projects'
     id:Mapped[str]=S(primary_key=True); name:Mapped[str]=S(200)
     projected_crs:Mapped[str]=S(40,default='auto')  # 'auto' (WGS84 UTM), 'arc1960', au 'EPSG:xxxxx'
+    mine_site_name:Mapped[str|None]=S(200,nullable=True)
+    country:Mapped[str|None]=S(100,nullable=True)
+    location_name:Mapped[str|None]=S(200,nullable=True)
+    coordinate_units:Mapped[str]=S(20,default='metres',nullable=False)
+    elevation_datum:Mapped[str]=S(100,default='unknown',nullable=False)
+    boundaries_json:Mapped[str|None]=mapped_column(Text,nullable=True)
+    geological_metadata_json:Mapped[str|None]=mapped_column(Text,nullable=True)
     created_by:Mapped[str]=S(); created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=utcnow)
 class ProjectMember(Base):
     __tablename__='project_members'
@@ -161,3 +168,93 @@ class QAWaiver(Base):
     created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=utcnow)
     revoked_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
     revoked_by:Mapped[str|None]=S(36,nullable=True)
+
+
+class DensityMeasurement(Base):
+    __tablename__='density_measurements'
+    id:Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    project_id:Mapped[str]=S(index=True)
+    record_uuid:Mapped[str]=S(unique=True)
+    sample_id:Mapped[str|None]=S(80,nullable=True,index=True)
+    hole_id:Mapped[str|None]=S(40,nullable=True,index=True)
+    lat:Mapped[float|None]=mapped_column(Float,nullable=True)
+    lon:Mapped[float|None]=mapped_column(Float,nullable=True)
+    depth_m:Mapped[float|None]=mapped_column(Float,nullable=True)
+    density_t_m3:Mapped[float]=mapped_column(Float)
+    specific_gravity:Mapped[float|None]=mapped_column(Float,nullable=True)
+    method:Mapped[str]=S(80)
+    domain:Mapped[str|None]=S(200,nullable=True)
+    quality:Mapped[str]=S(30,default='unknown')
+    provenance:Mapped[str|None]=S(200,nullable=True)
+
+
+class GeologicalStructure(Base):
+    __tablename__='geological_structures'
+    __table_args__=(Index('ix_geological_structures_project_kind','project_id','kind'),)
+    id:Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    project_id:Mapped[str]=S(index=True)
+    record_uuid:Mapped[str]=S(unique=True)
+    kind:Mapped[str]=S(40)
+    lat:Mapped[float]=mapped_column(Float)
+    lon:Mapped[float]=mapped_column(Float)
+    elevation_m:Mapped[float|None]=mapped_column(Float,nullable=True)
+    strike_deg:Mapped[float|None]=mapped_column(Float,nullable=True)
+    dip_deg:Mapped[float|None]=mapped_column(Float,nullable=True)
+    dip_direction_deg:Mapped[float|None]=mapped_column(Float,nullable=True)
+    confidence:Mapped[str]=S(30,default='unknown')
+    domain:Mapped[str|None]=S(200,nullable=True)
+    provenance:Mapped[str|None]=S(200,nullable=True)
+    measurement_note:Mapped[str|None]=mapped_column(Text,nullable=True)
+
+
+class GeophysicalSurvey(Base):
+    __tablename__='geophysical_surveys'
+    __table_args__=(Index('ix_geophysical_survey_project','project_id','survey_id'),)
+    id:Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    project_id:Mapped[str]=S(index=True)
+    record_uuid:Mapped[str]=S(unique=True)
+    survey_id:Mapped[str]=S(80)
+    method:Mapped[str]=S(40,default='ERT')
+    array_type:Mapped[str|None]=S(80,nullable=True)
+    electrode_spacing_m:Mapped[float|None]=mapped_column(Float,nullable=True)
+    lat:Mapped[float|None]=mapped_column(Float,nullable=True)
+    lon:Mapped[float|None]=mapped_column(Float,nullable=True)
+    datum:Mapped[str|None]=S(100,nullable=True)
+    field_metadata_json:Mapped[str|None]=mapped_column(Text,nullable=True)
+
+
+class ERTMeasurement(Base):
+    __tablename__='ert_measurements'
+    __table_args__=(Index('ix_ert_project_survey','project_id','survey_id'),)
+    id:Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    project_id:Mapped[str]=S(index=True)
+    record_uuid:Mapped[str]=S(unique=True)
+    survey_id:Mapped[str]=S(80,index=True)
+    sequence:Mapped[int|None]=mapped_column(Integer,nullable=True)
+    a_index:Mapped[int|None]=mapped_column(Integer,nullable=True)
+    b_index:Mapped[int|None]=mapped_column(Integer,nullable=True)
+    m_index:Mapped[int|None]=mapped_column(Integer,nullable=True)
+    n_index:Mapped[int|None]=mapped_column(Integer,nullable=True)
+    electrode_a:Mapped[str|None]=S(80,nullable=True)
+    electrode_b:Mapped[str|None]=S(80,nullable=True)
+    electrode_m:Mapped[str|None]=S(80,nullable=True)
+    electrode_n:Mapped[str|None]=S(80,nullable=True)
+    current_a:Mapped[float|None]=mapped_column(Float,nullable=True)
+    voltage_v:Mapped[float|None]=mapped_column(Float,nullable=True)
+    apparent_resistivity_ohm_m:Mapped[float|None]=mapped_column(Float,nullable=True)
+    quality:Mapped[str]=S(30,default='unknown')
+
+
+class ERTElectrode(Base):
+    __tablename__='ert_electrodes'
+    __table_args__=(Index('ix_ert_electrodes_project_survey','project_id','survey_id'),)
+    id:Mapped[int]=mapped_column(Integer,primary_key=True,autoincrement=True)
+    project_id:Mapped[str]=S(index=True)
+    record_uuid:Mapped[str]=S(unique=True)
+    survey_id:Mapped[str]=S(80,index=True)
+    electrode_index:Mapped[int]=mapped_column(Integer)
+    electrode_id:Mapped[str|None]=S(80,nullable=True)
+    easting:Mapped[float]=mapped_column(Float)
+    northing:Mapped[float]=mapped_column(Float)
+    elevation_m:Mapped[float|None]=mapped_column(Float,nullable=True)
+    quality:Mapped[str]=S(30,default='unknown')

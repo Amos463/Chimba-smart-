@@ -1,8 +1,9 @@
 """Strict CSV parser for drillhole collars, surveys, assay intervals and lithology intervals."""
 from __future__ import annotations
-import csv, io
+import csv, io, json
 from pydantic import ValidationError
-from .typed import CollarIn, SurveyIn, IntervalIn
+from .typed import (CollarIn, SurveyIn, IntervalIn, DensityMeasurementIn,
+                    GeologicalStructureIn, GeophysicalSurveyIn, ERTElectrodeIn, ERTMeasurementIn)
 
 MAX_ROWS = 5000
 MAX_BYTES = 10 * 1024 * 1024
@@ -11,6 +12,11 @@ SPECS = {
     "survey": (SurveyIn, {"hole_id", "depth_m", "azimuth_deg", "dip_deg"}, {"hole_id", "depth_m", "azimuth_deg", "dip_deg"}),
     "assay": (IntervalIn, {"hole_id", "from_m", "to_m", "value_num"}, {"hole_id", "from_m", "to_m", "value_num", "unit"}),
     "lithology": (IntervalIn, {"hole_id", "from_m", "to_m", "lithology"}, {"hole_id", "from_m", "to_m", "lithology"}),
+    "density": (DensityMeasurementIn, {"density_t_m3", "method"}, {"density_t_m3","specific_gravity","method","domain","quality","sample_id","hole_id","lat","lon","depth_m","provenance"}),
+    "structure": (GeologicalStructureIn, {"kind", "lat", "lon"}, {"kind","lat","lon","elevation_m","strike_deg","dip_deg","dip_direction_deg","confidence","domain","provenance","measurement_note"}),
+    "ert_survey": (GeophysicalSurveyIn, {"survey_id"}, {"survey_id","method","array_type","electrode_spacing_m","lat","lon","datum","field_metadata"}),
+    "ert_electrode": (ERTElectrodeIn, {"survey_id","electrode_index","easting","northing"}, {"survey_id","electrode_index","electrode_id","easting","northing","elevation_m","quality"}),
+    "ert_measurement": (ERTMeasurementIn, {"survey_id"}, {"survey_id","sequence","a_index","b_index","m_index","n_index","electrode_a","electrode_b","electrode_m","electrode_n","current_a","voltage_v","apparent_resistivity_ohm_m","quality"}),
 }
 
 def parse_drillhole_csv(raw: bytes, record_type: str) -> dict:
@@ -50,6 +56,12 @@ def parse_drillhole_csv(raw: bytes, record_type: str) -> dict:
         if not any(v not in (None, "") for v in row.values()):
             continue
         payload={k:v for k,v in row.items() if v not in (None, "")}
+        if record_type=="ert_survey" and "field_metadata" in payload:
+            try:
+                payload["field_metadata"]=json.loads(payload["field_metadata"])
+            except json.JSONDecodeError:
+                errors.append(f"Mstari {line}: field_metadata lazima iwe JSON object.")
+                continue
         if record_type == "collar": payload.setdefault("kind", "hole")
         if record_type == "assay": payload.update(kind="assay", value_num=payload.get("value_num"), value_text=None)
         elif record_type == "lithology": payload.update(kind="lithology", value_num=None, value_text=payload.pop("lithology", None), unit="")
@@ -60,6 +72,16 @@ def parse_drillhole_csv(raw: bytes, record_type: str) -> dict:
                 key=(clean["hole_id"].strip().upper(), "collar")
             elif record_type == "survey":
                 key=(clean["hole_id"].strip().upper(), clean["depth_m"])
+            elif record_type == "density":
+                key=(clean["method"].strip().upper(), clean["sample_id"] if clean["sample_id"] else clean["hole_id"] or str(line))
+            elif record_type == "structure":
+                key=(clean["kind"], clean["lat"], clean["lon"], clean["strike_deg"], clean["dip_deg"])
+            elif record_type == "ert_survey":
+                key=(clean["survey_id"].strip().upper(),)
+            elif record_type == "ert_electrode":
+                key=(clean["survey_id"].strip().upper(), clean["electrode_index"])
+            elif record_type == "ert_measurement":
+                key=(clean["survey_id"].strip().upper(), clean["sequence"])
             else:
                 key=(clean["hole_id"].strip().upper(), clean["kind"], clean["from_m"], clean["to_m"])
             if key in seen: raise ValueError("Rekodi inayojirudia ndani ya faili")

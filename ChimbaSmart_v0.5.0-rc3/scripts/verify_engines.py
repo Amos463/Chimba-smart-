@@ -211,13 +211,33 @@ def check_pygimli():
     r = engine.run(ds, {"electrodes": electrodes, "measurements": measurements})
     assert len(r["rhoa"]) == 3 and all(v > 0 for v in r["rhoa"])
     assert r["analysis_type"] == "forward_simulation_only" and r["inversion_supported"] is False
-    return f"forward rhoa={[round(v, 2) for v in r['rhoa']]}; inversion unsupported (explicit)"
+    return f"forward rhoa={[round(v, 2) for v in r['rhoa']]}; separate measured inversion case tested"
+
+
+@case("pygimli measured-data ERT inversion")
+def check_pygimli_inversion():
+    engine = ENGINES["pygimli"]
+    electrodes = [[-2, 0, 0], [-1, 0, 0], [0, 0, 0], [1, 0, 0], [2, 0, 0]]
+    measurements = [
+        {"a": 0, "b": 1, "m": 3, "n": 2, "rhoa": 100.0},
+        {"a": 0, "b": 1, "m": 2, "n": 3, "rhoa": 100.0},
+        {"a": 3, "b": 2, "m": 1, "n": 0, "rhoa": 100.0},
+    ]
+    ds = {"crs": "EPSG:32736", "input_hash": "p-inversion", "orientations": []}
+    r = engine.run(ds, {"analysis_type": "inversion", "electrodes": electrodes,
+                        "measurements": measurements, "relative_error": 0.03,
+                        "lambda": 20, "max_iterations": 3})
+    assert r["analysis_type"] == "measured_data_inversion"
+    assert r["inversion_supported"] is True
+    assert r["mesh_cell_count"] > 0
+    assert len(r["model_resistivity_ohm_m"]) > 0
+    return f"{r['mesh_cell_count']} mesh cells; chi2={r['chi2']}; relRMS={r['relative_rms_percent']}%"
 
 
 def main():
     require_all = "--require-all" in sys.argv
     for fn in (check_idw, check_idw_mask, check_dip_convention, check_resource_quality_diagnostics, check_ok3d, check_pykrige, check_gempy_derived, check_gempy_field_orientations,
-               check_gempy_explicit, check_loop, check_loop_from_drillholes, check_pygimli):
+               check_gempy_explicit, check_loop, check_loop_from_drillholes, check_pygimli, check_pygimli_inversion):
         fn()
     report = {"generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "python": sys.version.split()[0],
               "engines": {n: {"adapter_ready": e.adapter_ready, "library_installed": e.library_installed, "version": e.version} for n, e in ENGINES.items()},

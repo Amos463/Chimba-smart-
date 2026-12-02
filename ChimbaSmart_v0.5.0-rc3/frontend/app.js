@@ -56,5 +56,47 @@ const sid=id.toUpperCase(),queued=await q(),known=await all('serverRecords');if(
 async function drawMap(){let d;try{d=JSON.parse(S['analysis_cache:'+S.user+':'+S.pid]||'null')}catch(e){}if(navigator.onLine&&S.tok&&S.pid){try{d=await(await api(`/projects/${S.pid}/analysis${$("#mapType")?.value?`?sample_type=${encodeURIComponent($("#mapType").value)}`:""}`)).json();S['analysis_cache:'+S.user+':'+S.pid]=JSON.stringify(d)}catch(e){}}if(!navigator.onLine&&d)$("#tr").innerHTML='<p class="note">Ramani ya data iliyohifadhiwa kwenye simu (offline).</p>';else $("#tr").innerHTML='<p class="note">Inatafuta data ya mradi…</p>';if(!d)d={samples:[],trend:{msg:'Data za uchambuzi hazijahifadhiwa bado.'},plane:null,warnings:[]};const pending=await q(),pendingCount=pending.filter(x=>x.record_type==='sample').length;const pts=(d.samples||[]).filter(x=>Number.isFinite(x.e)&&Number.isFinite(x.n));if(!pts.length){$("#map").innerHTML='<p class="note">Hakuna sampuli za uso zenye eneo zilizohifadhiwa.</p>';return}const xs=pts.map(x=>x.e),ys=pts.map(x=>x.n),xmin=Math.min(...xs),xmax=Math.max(...xs),ymin=Math.min(...ys),ymax=Math.max(...ys),dx=Math.max(xmax-xmin,1),dy=Math.max(ymax-ymin,1),scale=Math.min(700/dx,360/dy),ox=400-(xmin+xmax)/2*scale,oy=235+(ymin+ymax)/2*scale,barMeters=[10,20,50,100,200,500,1000,2000,5000].find(m=>m*scale>=35&&m*scale<=130)||100,barPx=barMeters*scale;const circles=pts.map(x=>{const cx=ox+x.e*scale,cy=oy-x.n*scale;const color=x.grade==null?'#777':x.grade<.5?'#c0392b':x.grade<2?'#e0a800':'#1e8449';return `<circle cx="${cx}" cy="${cy}" r="9" fill="${color}" stroke="white" stroke-width="2"><title>${esc(x.sample_id)} ${x.grade==null?'assay haipo':x.grade+' g/t'}</title></circle><text x="${cx+12}" y="${cy+4}" font-size="12">${esc(x.sample_id)}</text>`}).join('');$("#map").innerHTML=`<svg viewBox="0 0 800 470" role="img" aria-label="Plot ya maeneo ya sampuli"><rect x="0" y="0" width="800" height="470" fill="#edf2ed"/>${Array.from({length:8},(_,i)=>`<path d="M${40+i*100} 25 V440" stroke="#ccd6cf"/><path d="M25 ${40+i*55} H780" stroke="#ccd6cf"/>`).join('')}${circles}<text x="40" y="460" font-size="11">Easting (m): ${xmin.toFixed(1)}–${xmax.toFixed(1)}</text><text x="580" y="460" font-size="11">Northing (m): ${ymin.toFixed(1)}–${ymax.toFixed(1)}</text><path d="M750 80 V35 M740 48 L750 35 L760 48" stroke="#14211b" stroke-width="3" fill="none"/><text x="744" y="25" font-size="13">N</text><path d="M40 420 h${barPx}" stroke="#14211b" stroke-width="4"/><text x="40" y="410" font-size="11">${barMeters} m</text></svg>`;const t=d.trend,p=d.plane;$("#tr").innerHTML=(pendingCount?`<p class="note">${pendingCount} sampuli za kifaa zinasubiri kusawazishwa; hazijawekwa kwenye ramani hadi zipate projection ya seva.</p>`:"")+(t?.ok?`Assay inaonyesha mwelekeo wa ongezeko kuelekea <b>${t.direction}</b> (${Math.round(t.bearing)}°). R²: ${t.r2.toFixed(2)}; uhakika: ${t.confidence}.`:t?.msg||'Ongeza sampuli na assay.')+(p?`<br>Strike ${Math.round(p.strike)}° (Right-Hand Rule), dip ${Math.round(p.dip)}° kuelekea ${esc(p.dip_dir)}°.`:'')+`<p class="note">${esc((d.warnings||[]).join(' '))}</p>`}
 function esc(x){return String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 $("#pdf").onclick=async()=>{try{await sync();const b=await(await api(`/projects/${S.pid}/report.pdf`)).blob(),f=new File([b],'ripoti.pdf',{type:b.type});if(navigator.canShare&&navigator.canShare({files:[f]}))await navigator.share({files:[f]});else{const url=URL.createObjectURL(b),link=document.createElement('a');link.href=url;link.download='ripoti.pdf';link.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}}catch(e){alert(e.message)}};
+$("#saveDensity")?.addEventListener("click",async()=>{
+  const density=Number($("#densityValue").value),method=$("#densityMethod").value.trim();
+  if(!Number.isFinite(density)||density<=0||density>8||!method){$("#geologyMessage").textContent="Weka density sahihi na njia ya kipimo.";return}
+  const payload={density_t_m3:density,method,domain:$("#densityDomain").value.trim().toUpperCase()||null,
+    quality:$("#densityQuality").value,provenance:"field_or_lab_entry"};
+  await put('queue',{key:crypto.randomUUID(),record:R('density',payload),owner:S.user});
+  $("#geologyMessage").textContent="Density imehifadhiwa; itasawazishwa mtandao ukipatikana.";
+  await sync();upd();
+});
+let structurePos=null;
+$("#structureGps")?.addEventListener("click",async()=>{
+  try{const c=await bestFix({onUpdate:b=>{$("#geologyMessage").textContent=`GPS ya jiolojia ~${Math.round(b.accuracy)} m`}});structurePos=c;$("#geologyMessage").textContent=`GPS ya jiolojia imechukuliwa (~${Math.round(c.accuracy)} m)`}
+  catch(e){$("#geologyMessage").textContent="GPS ya jiolojia imeshindikana"}
+});
+$("#saveStructure")?.addEventListener("click",async()=>{
+  const strike=$("#structureStrike").value, dip=$("#structureDip").value, dipDirection=$("#structureDipDirection").value;
+  if(!structurePos){$("#geologyMessage").textContent="Chukua GPS ya kipimo cha jiolojia kwanza.";return}
+  if((strike===""&&dip!=="")||(strike!==""&&dip==="")){$("#geologyMessage").textContent="Weka strike na dip pamoja.";return}
+  const payload={kind:$("#structureKind").value,lat:structurePos.latitude,lon:structurePos.longitude,
+    elevation_m:structurePos.altitude,strike_deg:strike===""?null:+strike,dip_deg:dip===""?null:+dip,
+    dip_direction_deg:dipDirection===""?null:+dipDirection,confidence:'unknown',provenance:'field_entry'};
+  await put('queue',{key:crypto.randomUUID(),record:R('structure',payload),owner:S.user});
+  structurePos=null;
+  $("#geologyMessage").textContent="Kipimo cha jiolojia kimehifadhiwa.";
+  await sync();upd();
+});
+$("#saveErtSurvey")?.addEventListener("click",async()=>{
+  const surveyId=$("#ertSurveyId").value.trim().toUpperCase();
+  if(!surveyId){$("#geologyMessage").textContent="Weka Survey ID.";return}
+  const payload={survey_id:surveyId,method:"ERT",array_type:$("#ertArray").value.trim()||null,
+    electrode_spacing_m:$("#ertSpacing").value===""?null:+$("#ertSpacing").value,datum:"unknown"};
+  await put('queue',{key:crypto.randomUUID(),record:R('ert_survey',payload),owner:S.user});
+  $("#geologyMessage").textContent="ERT survey imehifadhiwa.";
+  await sync();upd();
+});
+$("#importGeologyCsv")?.addEventListener("click",async()=>{
+  const file=$("#geologyCsvFile").files[0],type=$("#geologyCsvType").value;
+  if(!file){$("#geologyMessage").textContent="Chagua faili la CSV.";return}
+  const form=new FormData();form.append("record_type",type);form.append("file",file);
+  try{const r=await api(`/projects/${S.pid}/geology/csv-import`,{method:"POST",body:form});const result=await r.json();$("#geologyMessage").textContent=`Imeingiza rekodi ${result.imported}.`}
+  catch(e){$("#geologyMessage").textContent=e.message}
+});
 if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js');
 (async()=>{try{await init();document.dispatchEvent(new Event('chimba-ready'));show(S.tok&&S.pid&&S.user?'home':'login',1);upd();if(S.tok&&S.pid)sync()}catch(e){console.error(e);show('login',1)}})();

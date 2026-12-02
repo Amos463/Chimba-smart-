@@ -26,11 +26,14 @@
 
 ### pyGIMLi
 
-- pyGIMLi 1.6.1 ERT forward-modelling adapter.
+- pyGIMLi 1.6.1 ERT forward-modelling and measured-data inversion adapter.
 - Accepts electrode coordinates and A/B/M/N four-point measurements.
 - Creates a pyGIMLi mesh and executes `pygimli.physics.ert.simulate`.
 - Three synthetic measurements were reproduced positively.
-- Inversion is not yet claimed: only real forward modelling is implemented.
+- Real synthetic measured-data inversion now executes with geometric factors,
+  relative error assumptions and chi2/RMS diagnostics.
+- Field inversion, electrode calibration and geological residual review remain
+  required and are not claimed as completed.
 
 ### PyGSLIB — investigation and blocker
 

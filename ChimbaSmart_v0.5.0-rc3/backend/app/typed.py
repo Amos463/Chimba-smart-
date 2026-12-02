@@ -1,8 +1,10 @@
 """Typed geological records and server-side QA validation."""
-from typing import Literal
+import json
+from typing import Any, Literal
 from pydantic import BaseModel,ConfigDict,Field,ValidationError,model_validator
 from sqlalchemy import and_
-from .models import Collar,Survey,Interval,Orientation,Sample,Assay
+from .models import (Collar,Survey,Interval,Orientation,Sample,Assay,DensityMeasurement,
+                     GeologicalStructure,GeophysicalSurvey,ERTMeasurement,ERTElectrode)
 class StrictFiniteModel(BaseModel):
  model_config=ConfigDict(allow_inf_nan=False)
 class CollarIn(StrictFiniteModel):
@@ -43,14 +45,144 @@ class AssayIn(StrictFiniteModel):
   if self.qa_role=='duplicate' and not self.duplicate_of_sample_id: raise ValueError('duplicate inahitaji duplicate_of_sample_id')
   if self.qa_role!='standard' and self.certified_value is not None: raise ValueError('certified_value ni ya standard tu')
   return self
-SCHEMAS={'collar':CollarIn,'survey':SurveyIn,'interval':IntervalIn,'orientation':OrientationIn,'sample':SampleIn,'assay':AssayIn}
-PRIORITY={'collar':0,'sample':0,'survey':1,'interval':2,'assay':3,'orientation':4}
+
+class DensityMeasurementIn(StrictFiniteModel):
+    sample_id:str|None=Field(None,max_length=80)
+    hole_id:str|None=Field(None,max_length=40)
+    lat:float|None=Field(None,ge=-90,le=90)
+    lon:float|None=Field(None,ge=-180,le=180)
+    depth_m:float|None=Field(None,ge=0)
+    density_t_m3:float=Field(gt=0,le=8)
+    specific_gravity:float|None=Field(None,gt=0,le=30)
+    method:str=Field(min_length=2,max_length=80)
+    domain:str|None=Field(None,max_length=200)
+    quality:Literal['certified','verified','estimated','unknown']='unknown'
+    provenance:str|None=Field(None,max_length=200)
+
+
+class GeologicalStructureIn(StrictFiniteModel):
+    kind:Literal['fault','fold','joint','vein','contact','foliation','alteration','mineralization']
+    lat:float=Field(ge=-90,le=90)
+    lon:float=Field(ge=-180,le=180)
+    elevation_m:float|None=Field(None,ge=-500,le=9000)
+    strike_deg:float|None=Field(None,ge=0,le=360)
+    dip_deg:float|None=Field(None,ge=0,le=90)
+    dip_direction_deg:float|None=Field(None,ge=0,le=360)
+    confidence:Literal['high','medium','low','unknown']='unknown'
+    domain:str|None=Field(None,max_length=200)
+    provenance:str|None=Field(None,max_length=200)
+    measurement_note:str|None=Field(None,max_length=2000)
+    @model_validator(mode='after')
+    def orientation_fields(self):
+        if (self.strike_deg is None) != (self.dip_deg is None):
+            raise ValueError('strike_deg and dip_deg lazima zitumike pamoja')
+        if self.dip_direction_deg is not None and self.strike_deg is not None:
+            expected=(self.strike_deg+90)%360
+            if abs(((self.dip_direction_deg-expected+180)%360)-180)>5:
+                raise ValueError('dip_direction_deg haikingani na strike right-hand-rule')
+        return self
+
+
+class GeophysicalSurveyIn(StrictFiniteModel):
+    survey_id:str=Field(min_length=1,max_length=80)
+    method:Literal['ERT']='ERT'
+    array_type:str|None=Field(None,max_length=80)
+    electrode_spacing_m:float|None=Field(None,gt=0,le=10000)
+    lat:float|None=Field(None,ge=-90,le=90)
+    lon:float|None=Field(None,ge=-180,le=180)
+    datum:str|None=Field(None,max_length=100)
+    field_metadata:dict[str,Any]|None=None
+
+
+class ERTElectrodeIn(StrictFiniteModel):
+    survey_id:str=Field(min_length=1,max_length=80)
+    electrode_index:int=Field(ge=0)
+    electrode_id:str|None=Field(None,max_length=80)
+    easting:float
+    northing:float
+    elevation_m:float|None=Field(None,ge=-500,le=9000)
+    quality:Literal['good','suspect','bad','unknown']='unknown'
+
+
+class ERTMeasurementIn(StrictFiniteModel):
+    survey_id:str=Field(min_length=1,max_length=80)
+    sequence:int|None=Field(None,ge=0)
+    a_index:int|None=Field(None,ge=0)
+    b_index:int|None=Field(None,ge=0)
+    m_index:int|None=Field(None,ge=0)
+    n_index:int|None=Field(None,ge=0)
+    electrode_a:str|None=Field(None,max_length=80)
+    electrode_b:str|None=Field(None,max_length=80)
+    electrode_m:str|None=Field(None,max_length=80)
+    electrode_n:str|None=Field(None,max_length=80)
+    current_a:float|None=Field(None,gt=0)
+    voltage_v:float|None=Field(None)
+    apparent_resistivity_ohm_m:float|None=Field(None,gt=0)
+    quality:Literal['good','suspect','bad','unknown']='unknown'
+    @model_validator(mode='after')
+    def four_points(self):
+        indices=[self.a_index,self.b_index,self.m_index,self.n_index]
+        if any(v is None for v in indices) and not all(v is None for v in indices):
+            raise ValueError('A/B/M/N electrode indices lazima zitumwe zote')
+        if all(v is not None for v in indices) and len(set(indices))!=4:
+            raise ValueError('A/B/M/N lazima ziwe electrodes tofauti')
+        if self.apparent_resistivity_ohm_m is None and (self.current_a is None or self.voltage_v is None):
+            raise ValueError('Weka apparent_resistivity_ohm_m au current_A + voltage_V')
+        return self
+
+
+SCHEMAS={'collar':CollarIn,'survey':SurveyIn,'interval':IntervalIn,'orientation':OrientationIn,'sample':SampleIn,'assay':AssayIn,
+         'density':DensityMeasurementIn,'structure':GeologicalStructureIn,'ert_survey':GeophysicalSurveyIn,
+         'ert_electrode':ERTElectrodeIn,'ert_measurement':ERTMeasurementIn}
+PRIORITY={'collar':0,'sample':0,'ert_survey':1,'ert_electrode':2,'survey':2,'interval':3,'density':3,'structure':3,'assay':4,'ert_measurement':4,'orientation':4}
 def project(db,item):
  M=SCHEMAS.get(item.record_type)
  if not M: return None
  try: d=M.model_validate(item.payload)
  except ValidationError as e: return ('; '.join(f"{'.'.join(map(str,x['loc']))}: {x['msg']}" for x in e.errors()[:3]),False)
  pid,u=item.project_id,item.record_uuid
+ if item.record_type=='density':
+  if d.sample_id:
+   d.sample_id=d.sample_id.strip().upper()
+  if d.hole_id:
+   d.hole_id=d.hole_id.strip().upper()
+  db.add(DensityMeasurement(project_id=pid,record_uuid=u,sample_id=d.sample_id,hole_id=d.hole_id,
+      lat=d.lat,lon=d.lon,depth_m=d.depth_m,density_t_m3=d.density_t_m3,
+      specific_gravity=d.specific_gravity,method=d.method.strip(),domain=d.domain.strip().upper() if d.domain else None,
+      quality=d.quality,provenance=d.provenance)); db.flush(); return None
+ if item.record_type=='structure':
+  db.add(GeologicalStructure(project_id=pid,record_uuid=u,kind=d.kind,lat=d.lat,lon=d.lon,
+      elevation_m=d.elevation_m,strike_deg=d.strike_deg,dip_deg=d.dip_deg,
+      dip_direction_deg=d.dip_direction_deg,confidence=d.confidence,
+      domain=d.domain.strip().upper() if d.domain else None,provenance=d.provenance,
+      measurement_note=d.measurement_note)); db.flush(); return None
+ if item.record_type=='ert_survey':
+  sid=d.survey_id.strip().upper()
+  if db.query(GeophysicalSurvey).filter_by(project_id=pid,survey_id=sid).first():
+   return ('ERT survey_id tayari ipo kwenye mradi',False)
+  db.add(GeophysicalSurvey(project_id=pid,record_uuid=u,survey_id=sid,method=d.method,
+      array_type=d.array_type,electrode_spacing_m=d.electrode_spacing_m,lat=d.lat,lon=d.lon,
+      datum=d.datum,field_metadata_json=json.dumps(d.field_metadata,sort_keys=True) if d.field_metadata else None))
+  db.flush(); return None
+ if item.record_type=='ert_electrode':
+  sid=d.survey_id.strip().upper()
+  if not db.query(GeophysicalSurvey).filter_by(project_id=pid,survey_id=sid).first():
+   return ('ERT survey haipo bado; tuma ert_survey kwanza',True)
+  if db.query(ERTElectrode).filter_by(project_id=pid,survey_id=sid,electrode_index=d.electrode_index).first():
+   return ('Electrode index hii tayari ipo kwa survey hii',False)
+  db.add(ERTElectrode(project_id=pid,record_uuid=u,survey_id=sid,electrode_index=d.electrode_index,
+      electrode_id=d.electrode_id,easting=d.easting,northing=d.northing,elevation_m=d.elevation_m,quality=d.quality))
+  db.flush(); return None
+ if item.record_type=='ert_measurement':
+  sid=d.survey_id.strip().upper()
+  if not db.query(GeophysicalSurvey).filter_by(project_id=pid,survey_id=sid).first():
+   return ('ERT survey haipo bado; tuma ert_survey kwanza',True)
+  db.add(ERTMeasurement(project_id=pid,record_uuid=u,survey_id=sid,sequence=d.sequence,
+      a_index=d.a_index,b_index=d.b_index,m_index=d.m_index,n_index=d.n_index,
+      electrode_a=d.electrode_a,electrode_b=d.electrode_b,electrode_m=d.electrode_m,electrode_n=d.electrode_n,
+      current_a=d.current_a,voltage_v=d.voltage_v,
+      apparent_resistivity_ohm_m=d.apparent_resistivity_ohm_m,quality=d.quality))
+  db.flush(); return None
  if item.record_type=='orientation':
   db.add(Orientation(project_id=pid,record_uuid=u,lat=d.lat,lon=d.lon,strike_deg=d.strike_deg,dip_deg=d.dip_deg,kind=d.kind)); db.flush(); return None
  if item.record_type=='sample':
@@ -78,7 +210,9 @@ def project(db,item):
  if db.query(Interval).filter(and_(Interval.project_id==pid,Interval.hole_id==hid,Interval.kind==d.kind,Interval.from_m<d.to_m,Interval.to_m>d.from_m)).first(): return ('Vipande vya aina moja vinagongana',False)
  db.add(Interval(project_id=pid,record_uuid=u,hole_id=hid,from_m=d.from_m,to_m=d.to_m,kind=d.kind,value_num=d.value_num,value_text=d.value_text,unit=d.unit)); db.flush(); return None
 
-TABLES={'collar':Collar,'survey':Survey,'interval':Interval,'orientation':Orientation,'sample':Sample,'assay':Assay}
+TABLES={'collar':Collar,'survey':Survey,'interval':Interval,'orientation':Orientation,'sample':Sample,'assay':Assay,
+        'density':DensityMeasurement,'structure':GeologicalStructure,'ert_survey':GeophysicalSurvey,
+        'ert_electrode':ERTElectrode,'ert_measurement':ERTMeasurement}
 _COPY={
  'sample':('sample_type','lat','lon','elevation_m','gps_accuracy_m','lithology','description','location_method'),
  'assay':('value_num','unit','lab_name','certificate_ref','method','detection_limit','qa_role','certified_value','tolerance_pct','batch_id','below_detection'),
@@ -86,6 +220,11 @@ _COPY={
  'survey':('depth_m','azimuth_deg','dip_deg'),
  'interval':('from_m','to_m','kind','value_num','value_text','unit'),
  'orientation':('lat','lon','strike_deg','dip_deg','kind'),
+ 'density':('sample_id','hole_id','lat','lon','depth_m','density_t_m3','specific_gravity','method','domain','quality','provenance'),
+ 'structure':('kind','lat','lon','elevation_m','strike_deg','dip_deg','dip_direction_deg','confidence','domain','provenance','measurement_note'),
+ 'ert_survey':('survey_id','method','array_type','electrode_spacing_m','lat','lon','datum','field_metadata_json'),
+ 'ert_electrode':('survey_id','electrode_index','electrode_id','easting','northing','elevation_m','quality'),
+ 'ert_measurement':('survey_id','sequence','a_index','b_index','m_index','n_index','electrode_a','electrode_b','electrode_m','electrode_n','current_a','voltage_v','apparent_resistivity_ohm_m','quality'),
 }
 def reproject(db,pid,record_type,record_uuid,payload):
  """Apply an accepted replacement payload to the typed table row (what analysis actually reads).
@@ -109,6 +248,18 @@ def reproject(db,pid,record_type,record_uuid,payload):
    if other==sid: return 'Duplicate haiwezi kujirejelea yenyewe'
    if not db.query(Sample).filter_by(project_id=pid,sample_id=other).first(): return 'Sampuli ya kulinganisha duplicate haipo'
   row.duplicate_of_sample_id=d.duplicate_of_sample_id.strip().upper() if d.duplicate_of_sample_id else None
+ elif record_type=='density':
+  d.sample_id=d.sample_id.strip().upper() if d.sample_id else None
+  d.hole_id=d.hole_id.strip().upper() if d.hole_id else None
+  d.domain=d.domain.strip().upper() if d.domain else None
+ elif record_type=='structure':
+  d.domain=d.domain.strip().upper() if d.domain else None
+ elif record_type=='ert_survey':
+  d.survey_id=d.survey_id.strip().upper()
+ elif record_type=='ert_electrode':
+  d.survey_id=d.survey_id.strip().upper()
+ elif record_type=='ert_measurement':
+  d.survey_id=d.survey_id.strip().upper()
  elif record_type in ('collar','survey','interval'):
   if d.hole_id.strip().upper()!=row.hole_id: return 'Namba ya shimo haiwezi kubadilishwa; kataa mabadiliko na uunde rekodi mpya'
   if record_type=='collar':
@@ -120,5 +271,9 @@ def reproject(db,pid,record_type,record_uuid,payload):
    end=d.depth_m if record_type=='survey' else d.to_m
    if end>c.depth_m+1e-6: return 'Kina kinazidi urefu wa shimo'
    if record_type=='interval' and db.query(Interval).filter(and_(Interval.project_id==pid,Interval.hole_id==row.hole_id,Interval.kind==d.kind,Interval.id!=row.id,Interval.from_m<d.to_m,Interval.to_m>d.from_m)).first(): return 'Vipande vya aina moja vinagongana'
- for name in _COPY[record_type]: setattr(row,name,getattr(d,name))
+ for name in _COPY[record_type]:
+  if record_type=='ert_survey' and name=='field_metadata_json':
+   setattr(row,name,json.dumps(d.field_metadata,sort_keys=True) if d.field_metadata else None)
+  else:
+   setattr(row,name,getattr(d,name))
  db.flush(); return None

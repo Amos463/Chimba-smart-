@@ -1,6 +1,7 @@
 """Build a CRS-explicit, provenance-hashed dataset for processing engines."""
 import hashlib,json
-from .models import Collar,Survey,Interval,Orientation,Sample,Assay,QAWaiver
+from .models import (Collar,Survey,Interval,Orientation,Sample,Assay,QAWaiver,DensityMeasurement,
+                     GeologicalStructure,GeophysicalSurvey,ERTElectrode,ERTMeasurement)
 from . import geo
 def _d(o): return {c.name:getattr(o,c.name) for c in o.__table__.columns if c.name not in ('id','record_uuid','project_id')}
 
@@ -20,7 +21,7 @@ def _waives(waivers,control_batch,sample_batches,sample_without_batch):
 
 def build(db,project):
  pid=project.id; q=lambda M: db.query(M).filter_by(project_id=pid).order_by(M.id).all()
- C,S,I,O,SM,A=q(Collar),q(Survey),q(Interval),q(Orientation),q(Sample),q(Assay)
+ C,S,I,O,SM,A,D,GS,GE,EE,EM=q(Collar),q(Survey),q(Interval),q(Orientation),q(Sample),q(Assay),q(DensityMeasurement),q(GeologicalStructure),q(GeophysicalSurvey),q(ERTElectrode),q(ERTMeasurement)
  all_waivers=q(QAWaiver)
  active_waivers=[w for w in all_waivers if w.revoked_at is None]
  coords=[(x.lon,x.lat) for x in C]+[(x.lon,x.lat) for x in SM]
@@ -134,6 +135,18 @@ def build(db,project):
   'crs':epsg,'collars':collars,'surveys':[_d(s) for s in S],'intervals':[_d(i) for i in I],
   'orientations':[{**_d(o),'e':xy(o.lat,o.lon)[0],'n':xy(o.lat,o.lon)[1]} for o in O],'samples':samples,'assays':[_d(a) for a in A],
   'qa_checks':qa_checks,'qa_waivers':waiver_rows,
+  'densities':[_d(density) for density in D],
+  'structures':[_d(structure) for structure in GS],
+  'geophysical_surveys':[{**_d(survey),'field_metadata':json.loads(survey.field_metadata_json) if survey.field_metadata_json else None} for survey in GE],
+  'ert_electrodes':[_d(electrode) for electrode in EE],
+  'ert_measurements':[_d(measurement) for measurement in EM],
+  'project_metadata':{
+   'project_id':pid,'project_name':project.name,'mine_site_name':project.mine_site_name,
+   'country':project.country,'location_name':project.location_name,'projected_crs':project.projected_crs,
+   'coordinate_units':project.coordinate_units,'elevation_datum':project.elevation_datum,
+   'boundaries':json.loads(project.boundaries_json) if project.boundaries_json else None,
+   'geological_metadata':json.loads(project.geological_metadata_json) if project.geological_metadata_json else None,
+  },
  }
  h=hashlib.sha256(json.dumps(raw,sort_keys=True,separators=(',',':'),default=str).encode()).hexdigest()
  counts={

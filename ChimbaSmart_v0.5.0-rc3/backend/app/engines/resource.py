@@ -325,6 +325,18 @@ def estimate_blocks(ds: dict, params: dict) -> dict:
     density_raw = params.get("bulk_density_t_m3")
     density = None if density_raw in (None, "") else _finite(density_raw, "bulk_density_t_m3")
     density_by_lithology = params.get("density_by_lithology") or {}
+    if not density_by_lithology:
+        measured_density = {}
+        for density_row in ds.get("densities", []):
+            domain = str(density_row.get("domain") or "").strip().upper()
+            if domain and density_row.get("quality") in ("certified", "verified"):
+                value = density_row.get("density_t_m3")
+                if value is not None:
+                    measured_density.setdefault(domain, []).append(float(value))
+        density_by_lithology = {
+            domain: sum(values) / len(values)
+            for domain, values in measured_density.items()
+        }
     if not isinstance(density_by_lithology, dict):
         raise ValueError("density_by_lithology lazima iwe object ya lithology: density")
     normalized_density = [(str(k).strip().upper(), _finite(v, f"density_by_lithology.{k}")) for k, v in density_by_lithology.items()]
