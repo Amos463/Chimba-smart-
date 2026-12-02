@@ -90,7 +90,7 @@ with sync_playwright() as p:
     page.fill('#ertElectrodes','0,0,0\n5,0,0\n10,0,0'); page.fill('#ertMeasurements','0,1,3,2'); page.click('#runAnalysis')
     check('ERT with too few electrodes refused', 'electrodes 4' in page.inner_text('#analysisResult'), page.inner_text('#analysisResult'))
     page.fill('#ertElectrodes','0,0,0\n5,0,0\n10,0,0\n15,0,0'); page.fill('#ertMeasurements','0,1,3,2\n0,1,2,3'); page.click('#runAnalysis')
-    expect(page.locator('#analysisResult')).to_contain_text('pyGIMLi — forward simulation pekee')
+    expect(page.locator('#analysisResult')).to_contain_text('pyGIMLi — synthetic forward simulation only')
     check('ERT result table shows apparent resistivity', '101.50' in page.inner_text('#analysisResult') and '98.20' in page.inner_text('#analysisResult'))
     page.fill('#ertMeasurements','0,1,3,9'); page.click('#runAnalysis')
     check('ERT electrode index out of range refused', 'ndani ya orodha' in page.inner_text('#analysisResult'), page.inner_text('#analysisResult'))
