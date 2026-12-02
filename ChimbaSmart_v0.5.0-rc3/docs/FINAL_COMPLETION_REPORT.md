@@ -8,9 +8,8 @@ intact as an alternative. This branch adds UI architecture and deployment
 evidence, fixes a stale PWA smoke assertion, and strengthens production
 configuration, PostgreSQL migration and backup/restore verification.
 
-This report distinguishes checks run on the final-completion branch from the
-rerun required after the latest CI changes. No CI success is inferred from a
-local file or planned workflow.
+This report distinguishes branch CI evidence from scientific field validation.
+No scientific validation is inferred from software tests or synthetic inputs.
 
 ## UI selection
 
@@ -37,6 +36,10 @@ alternative and not the default. See
   engine readiness, limitations and this completion report.
 - Added CI integration checks for actual Docker Compose startup/job execution,
   PostgreSQL restore rehearsal and engine-worker heartbeat.
+- Added Flutter Android APK compilation alongside the primary Capacitor Android
+  shell build. Fixed the worker's RQ invocation after CI revealed that `rq`
+  has no `python -m rq` entry point; a regression test now guards the console
+  script command.
 - Fixed LoopStructural surface extraction to use the stratigraphic value levels
   supplied by drillhole contacts instead of assuming a zero-valued surface.
   The PWA now labels GemPy and LoopStructural mesh views separately from
@@ -56,9 +59,10 @@ new final-completion evidence.
 
 ## Local verification on this branch
 
-- `cd backend && python -m pytest -q -rs`: **131 passed, 2 skipped**. The skips
-  require `REDIS_URL` and `TEST_POSTGRES_URL`; 53 dependency deprecation
-  warnings were reported.
+- `cd backend && python -m pytest -q -rs` before the worker regression was
+  added: **131 passed, 2 skipped**. The skips require `REDIS_URL` and
+  `TEST_POSTGRES_URL`; 53 dependency deprecation warnings were reported.
+- `cd backend && python -m pytest -q tests/test_engine_worker.py`: **1 passed**.
 - `python frontend/tests/ui-smoke/test_ui.py`: **33/33 browser checks passed**
   in Chromium, including mobile layout, offline queue/sync, service worker,
   drillhole validation and UI errors.
@@ -79,36 +83,37 @@ new final-completion evidence.
 
 ## GitHub Actions evidence
 
-- [Backend CI run 46842690289](https://github.com/Amos463/Chimba-smart-/actions/runs/46842690289)
-  on `5cd46abc4ee8302305870abfd3edb5fa7677a60f`: **success**. All four jobs
-  passed, including backend/Redis/PostGIS integration, SQLite migration cycle,
-  PostgreSQL backup/isolated restore rehearsal, Compose validation, dependency
-  audit, PWA browser checks and production-like Compose API/PostgreSQL/Redis
-  worker execution.
-- [Engine CI run 46842690303](https://github.com/Amos463/Chimba-smart-/actions/runs/46842690303)
-  on the same commit: synthetic engine tests, real-library acceptance and
-  engine-worker image build passed. The Redis heartbeat check failed before the
-  primary-PWA engine test could run. The workflow now uses a dedicated Docker
-  network and prints worker logs on failure; that correction is awaiting a new
-  run.
+- [Backend CI run 46844983118](https://github.com/Amos463/Chimba-smart-/actions/runs/46844983118)
+  on `65e35a47ba2fb3eb66639b1247d2dc929d5bf0b9`: **success**. All four jobs
+  passed, including backend/Redis/PostGIS integration, the worker regression,
+  SQLite migration cycle, PostgreSQL backup/isolated restore rehearsal,
+  Compose validation, dependency audit, PWA browser checks and production-like
+  Compose API/PostgreSQL/Redis worker execution.
+- [Engine CI run 46844983087](https://github.com/Amos463/Chimba-smart-/actions/runs/46844983087)
+  on the same commit: **success**. Synthetic engine tests, real-library
+  acceptance, isolated worker image build, Redis heartbeat/capabilities and
+  primary-PWA execution against available engines all passed. The preceding
+  run exposed the invalid `python -m rq` invocation; it was corrected and
+  covered by the worker regression test.
 - [Flutter Web/PWA run 46841946572](https://github.com/Amos463/Chimba-smart-/actions/runs/46841946572)
-  and [Capacitor Android run 46841946500](https://github.com/Amos463/Chimba-smart-/actions/runs/46841946500)
-  passed at `77b1b5c`. The Android workflow is being extended to build the
-  preserved Flutter Android app as well; this new Flutter APK step has not yet
-  run. Capacitor Android is the PWA shell, not Flutter Android.
+  passed at `77b1b5c`, including Flutter analyze/tests/release Web build and PWA
+  JavaScript syntax checks.
+- [Android testing build run 46843716195](https://github.com/Amos463/Chimba-smart-/actions/runs/46843716195)
+  on `650b41d1ff9cd249bd399a00ea09ca32b9a47df3`: **success**. The preserved
+  Flutter Android debug APK and the primary Capacitor Android debug/release
+  testing artifacts built and were verified. Capacitor Android wraps the PWA;
+  it is a separate build from the Flutter app.
 
 No local Docker daemon, Flutter/Dart SDK, or PostgreSQL server was available.
 PostgreSQL client tools are installed, and PostgreSQL backup/restore is
-verified by the successful CI rehearsal above. No Flutter Android build result
-is claimed until its new CI step passes.
+verified by the successful CI rehearsal above. Flutter Android/Web are verified
+in GitHub Actions, not by a local SDK build.
 
 ## Remaining release gates
 
-1. Push the worker-network diagnostics and Flutter Android CI changes; verify
-   the rerun and all final-completion PR checks pass.
-2. Review/approve changes and the stacked PR relationship; do not merge without
-   owner approval.
-3. Run an owner-approved controlled pilot with real field data, security
+1. Open a separate PR targeting `chimbasmart/rc4-phase9-dataflow` and confirm
+   its checks; do not merge without owner approval.
+2. Run an owner-approved controlled pilot with real field data, security
    configuration, attachment backup, monitoring and independent domain review.
 
 Scientific field validation, competent-person assessment and commercial
