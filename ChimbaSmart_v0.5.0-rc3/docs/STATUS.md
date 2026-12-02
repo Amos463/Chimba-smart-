@@ -1,5 +1,13 @@
 # Status — v0.5.0-rc3 (2026-11-28)
 
+## RC4 implementation checkpoint
+
+The repository now contains a reversible geological-data migration for project
+metadata, density measurements, structures and ERT records. Real synthetic
+pyGIMLi forward and measured-data inversion execution are implemented and
+tested. The resource block model remains exploratory. PyGSLIB remains blocked.
+See `RC4_PHASE2_8_COMPLETION_REPORT.md`.
+
 Engineering candidate. NOT production-certified, NOT licensed for sale (licensing deferred by owner decision).
 
 | Area | State |

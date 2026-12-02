@@ -43,7 +43,16 @@ class UserEmailIn(BaseModel):
         value=value.strip().lower()
         if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+",value): raise ValueError('Barua pepe si sahihi')
         return value
-class ProjectIn(BaseModel): name:str=Field(min_length=1,max_length=200); projected_crs:str='auto'
+class ProjectIn(BaseModel):
+    name:str=Field(min_length=1,max_length=200)
+    projected_crs:str='auto'
+    mine_site_name:str|None=Field(None,max_length=200)
+    country:str|None=Field(None,max_length=100)
+    location_name:str|None=Field(None,max_length=200)
+    coordinate_units:str='metres'
+    elevation_datum:str='unknown'
+    boundaries:list[dict[str,Any]]|None=None
+    geological_metadata:dict[str,Any]|None=None
 class MemberIn(BaseModel):
     username:str=Field(min_length=3,max_length=100)
     role:str='member'

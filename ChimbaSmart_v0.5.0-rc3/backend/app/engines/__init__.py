@@ -347,7 +347,7 @@ class LoopStructuralModel(Engine):
 
 class PyGIMLiERT(Engine):
     name='pygimli'; version='1.6.1'; requires='pygimli'; adapter_ready=True
-    warnings=['pyGIMLi adapter hii hufanya forward simulation pekee; haifanyi inversion ya data halisi.']
+    warnings=['pyGIMLi supports synthetic forward simulation and measured-data inversion when rhoa, electrode geometry and error assumptions are supplied.']
     def validate(self,ds):
         electrodes=ds.get('_geophysics_electrodes') or ds.get('geophysics_electrodes') or []
         measurements=ds.get('_geophysics_measurements') or ds.get('geophysics_measurements') or []
@@ -379,6 +379,45 @@ class PyGIMLiERT(Engine):
         for sensor in scheme.sensorPositions(): world.createNode(sensor)
         mesh=mt.createMesh(world,quality=int(p.get('mesh_quality',34)))
         res=p.get('initial_resistivities',[[1,100],[2,100],[3,60]])
+        measured_rhoa=[m.get('rhoa') for m in measurements]
+        if p.get('analysis_type')=='inversion' or all(v is not None for v in measured_rhoa):
+            if any(v is None for v in measured_rhoa):
+                raise ValueError('Measured-data inversion requires apparent_resistivity_ohm_m/rhoa for every measurement')
+            measured=np.asarray(measured_rhoa,dtype=float)
+            if not np.isfinite(measured).all() or np.any(measured<=0):
+                raise ValueError('Measured apparent resistivity values lazima ziwe finite na zaidi ya sifuri')
+            scheme.set('rhoa',measured)
+            scheme.set('k',ert.createGeometricFactors(scheme))
+            relative_error=float(p.get('relative_error',0.03))
+            if not 0 < relative_error <= 0.5:
+                raise ValueError('relative_error lazima iwe 0 < error <= 0.5')
+            scheme.set('err',np.ones(len(measured),dtype=float)*relative_error)
+            manager=ert.ERTManager(scheme,sr=False,verbose=False)
+            model=manager.invert(scheme,mesh=mesh,verbose=False,
+                                 lam=float(p.get('lambda',20)),
+                                 maxIter=int(p.get('max_iterations',10)))
+            model_values=np.asarray(model,dtype=float).reshape(-1)
+            if not np.isfinite(model_values).all():
+                raise RuntimeError('pyGIMLi measured-data inversion returned non-finite model values')
+            chi2=float(manager.inv.chi2()) if callable(getattr(manager.inv,'chi2',None)) else None
+            relrms=float(manager.inv.relrms()) if callable(getattr(manager.inv,'relrms',None)) else None
+            absrms=float(manager.inv.absrms()) if callable(getattr(manager.inv,'absrms',None)) else None
+            result_mesh=manager.paraDomain
+            nodes=np.asarray(result_mesh.positions(),dtype=float).tolist()
+            return {
+                'method':'pygimli_ert_measured_data_inversion','analysis_type':'measured_data_inversion',
+                'inversion_supported':True,'engine':'pygimli','engine_version':'1.6.1',
+                'electrode_count':len(electrodes),'measurement_count':len(measurements),
+                'model_resistivity_ohm_m':model_values.tolist(),
+                'mesh_nodes':nodes,'mesh_cell_count':int(result_mesh.cellCount()),
+                'chi2':chi2,'relative_rms_percent':relrms,'absolute_rms_ohm_m':absrms,
+                'relative_error':relative_error,'lambda':float(p.get('lambda',20)),
+                'measured_rhoa':measured.tolist(),'crs':ds['crs'],'input_hash':ds['input_hash'],
+                'warnings':list(self.warnings)+[
+                    'Measured-data inversion depends on explicit electrode geometry and error model.',
+                    'Review convergence, residuals and geology before interpreting resistivity sections.',
+                ],
+            }
         forward=ert.simulate(mesh,res=res,scheme=scheme,verbose=False)
         rhoa=np.asarray(forward.get('rhoa').array(),dtype=float)
         if rhoa.size!=len(measurements): raise RuntimeError('pyGIMLi returned an unexpected measurement count')

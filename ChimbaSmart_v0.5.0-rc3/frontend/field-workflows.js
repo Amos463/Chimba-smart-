@@ -417,9 +417,17 @@ async function runAnalysis(){
     }else if(engine==='pygimli'){
       const electrodes=parseNumberLines($('#ertElectrodes').value,2,3,'Electrodes').map(p=>[p[0],p[1],p[2]??0]);
       if(electrodes.length<4)throw new Error('ERT inahitaji electrodes 4 au zaidi.');
-      const measurements=parseNumberLines($('#ertMeasurements').value,4,4,'Vipimo').map(p=>{if(!p.every(Number.isInteger)||p.some(i=>i<0||i>=electrodes.length))throw new Error('Nambari za electrode kwenye vipimo ziwe nzima na ndani ya orodha ya electrodes.');return{a:p[0],b:p[1],m:p[2],n:p[3]}});
+      const analysisType=$('#ertAnalysisType').value;
+      const measurements=parseNumberLines($('#ertMeasurements').value,4,5,'Vipimo').map(p=>{
+        const indices=p.slice(0,4);
+        if(!indices.every(Number.isInteger)||indices.some(i=>i<0||i>=electrodes.length))throw new Error('Nambari za electrode kwenye vipimo ziwe nzima na ndani ya orodha ya electrodes.');
+        const rhoa=p.length===5?p[4]:null;
+        if(analysisType==='inversion'&&rhoa===null)throw new Error('Kwa measured-data inversion, ongeza apparent resistivity kama thamani ya 5 kwenye kila mstari wa kipimo.');
+        if(rhoa!==null&&(!Number.isFinite(rhoa)||rhoa<=0))throw new Error('Apparent resistivity lazima iwe namba zaidi ya sifuri.');
+        return{a:indices[0],b:indices[1],m:indices[2],n:indices[3],rhoa};
+      });
       if(!measurements.length)throw new Error('Weka angalau kipimo kimoja.');
-      params={electrodes,measurements};
+      params={analysis_type:analysisType==='inversion'?'inversion':'forward',electrodes,measurements};
     }else if(engine==='gempy'||engine==='loopstructural'){
       params={derive_from_drillholes:true,extent_padding_m:10,resolution:[20,20,20],dip_convention:$('#drillDipConvention').value,allow_survey_extrapolation:true};
     }else{
