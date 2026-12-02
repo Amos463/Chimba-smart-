@@ -42,8 +42,10 @@ the result and elapsed time. Never use a production destination in a rehearsal.
 ## Current evidence
 
 The earlier basic dump/restore note in `BACKUP_RESTORE.md` reports a verified
-disposable PostGIS restore in a prior session, but this task's local environment
-has no Docker/PostgreSQL CLI and therefore cannot repeat it locally. A
-disposable PostgreSQL backup/restore check is added to backend CI; cite the
-latest successful run before pilot use. No attachment disaster-recovery or
-recovery-time objective has yet been independently verified.
+disposable PostGIS restore in a prior session. This task's environment has no
+local Docker daemon or PostgreSQL server, so it cannot repeat the server-side
+rehearsal locally. PostgreSQL client tools are available. The disposable
+PostgreSQL backup/restore check passed in
+[Backend CI run 46842690289](https://github.com/Amos463/Chimba-smart-/actions/runs/46842690289).
+No attachment disaster-recovery or recovery-time objective has yet been
+independently verified.
