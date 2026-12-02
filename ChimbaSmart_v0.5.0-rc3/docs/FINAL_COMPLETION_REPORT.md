@@ -104,6 +104,17 @@ new final-completion evidence.
   testing artifacts built and were verified. Capacitor Android wraps the PWA;
   it is a separate build from the Flutter app.
 
+## Pull request validation
+
+Separate PR #8 targets `chimbasmart/rc4-phase9-dataflow`; it does not merge or
+modify PR #7. The PR-triggered checks on head `c3f94ace16e490ebe7b00d4f58d809bb6c00c6c1`
+all passed:
+
+- [Backend CI](https://github.com/Amos463/Chimba-smart-/actions/runs/46846052012)
+- [Engine CI](https://github.com/Amos463/Chimba-smart-/actions/runs/46846052164)
+- [Flutter Web/PWA](https://github.com/Amos463/Chimba-smart-/actions/runs/46846052083)
+- [Flutter and Capacitor Android](https://github.com/Amos463/Chimba-smart-/actions/runs/46846051992)
+
 No local Docker daemon, Flutter/Dart SDK, or PostgreSQL server was available.
 PostgreSQL client tools are installed, and PostgreSQL backup/restore is
 verified by the successful CI rehearsal above. Flutter Android/Web are verified
@@ -111,8 +122,7 @@ in GitHub Actions, not by a local SDK build.
 
 ## Remaining release gates
 
-1. Open a separate PR targeting `chimbasmart/rc4-phase9-dataflow` and confirm
-   its checks; do not merge without owner approval.
+1. Owner review/approval of PR #8; do not merge without owner approval.
 2. Run an owner-approved controlled pilot with real field data, security
    configuration, attachment backup, monitoring and independent domain review.
 
