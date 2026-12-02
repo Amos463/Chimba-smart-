@@ -5,7 +5,7 @@ FRONT = sys.argv[1]; PORT = int(sys.argv[2])
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "connect-src 'self' https:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 app = Flask(__name__)
-STATE = {'access': set(), 'refresh': {}, 'records': [], 'refresh_calls': 0, 'jobs': {}, 'force_401': 0, 'log': []}
+STATE = {'access': set(), 'refresh': {}, 'records': [], 'refresh_calls': 0, 'slow_geology_once': False, 'jobs': {}, 'force_401': 0, 'log': []}
 LOCK = threading.Lock()
 def tok(): return uuid.uuid4().hex
 def issue():
@@ -70,6 +70,20 @@ def samples(pid):
 def analysis(pid):
     if not authed(): return deny()
     return jsonify(samples=[], trend={'ok': False, 'msg': 'stub', 'available_sample_types': ['soil']}, plane=None, warnings=[])
+@app.get('/projects/<pid>/geology-data')
+def geology_data(pid):
+    if not authed(): return deny()
+    with LOCK:
+        delay = STATE['slow_geology_once']
+        STATE['slow_geology_once'] = False
+    if delay: time.sleep(0.7)
+    return jsonify(geophysical_surveys=[{
+        'survey_id': 'ERT-SMOKE-1', 'array_type': 'Wenner', 'electrode_spacing_m': 5,
+    }])
+@app.post('/__slow_geology_once')
+def slow_geology_once():
+    STATE['slow_geology_once'] = True
+    return jsonify(ok=True)
 @app.get('/projects/<pid>/conflicts')
 def conflicts(pid):
     if not authed(): return deny()

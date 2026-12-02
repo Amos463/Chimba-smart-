@@ -388,18 +388,24 @@ async function checkReadiness(){
   }catch(error){box.textContent=error.message}
 }
 
+let ertSurveyRefreshVersion=0;
 async function refreshErtSurveyOptions(){
   const select=$('#ertSavedSurveyId');
   if(!select||!S.pid||!S.tok||!navigator.onLine)return;
-  const keep=select.value;
+  const refreshVersion=++ertSurveyRefreshVersion;
   try{
     const data=await(await api(`/projects/${encodeURIComponent(S.pid)}/geology-data`)).json();
+    if(refreshVersion!==ertSurveyRefreshVersion)return;
     const rows=data.geophysical_surveys||[];
+    const keep=select.value;
     select.innerHTML='<option value="">Manual input / forward demo only</option>'+rows.map(row=>
       `<option value="${esc(row.survey_id)}">${esc(row.survey_id)} · ${esc(row.array_type||'array?')} · ${Number(row.electrode_spacing_m||0)} m</option>`
     ).join('');
     if(rows.some(row=>row.survey_id===keep))select.value=keep;
-  }catch(error){select.innerHTML='<option value="">ERT survey load failed</option>';select.dataset.error=error.message}
+  }catch(error){
+    if(refreshVersion!==ertSurveyRefreshVersion)return;
+    select.innerHTML='<option value="">ERT survey load failed</option>';select.dataset.error=error.message
+  }
 }
 
 function renderJobResult(job){
