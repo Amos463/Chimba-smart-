@@ -161,6 +161,146 @@ def test_assay_qaqc_roles(ctx,client):
     d=client.get(f'/projects/{p}/analysis',headers=h).json()
     assert len(d['qa_checks'])==2 and all(x['status']=='pass' for x in d['qa_checks'])
 
+
+def test_downhole_interval_qaqc_blocks_and_auditable_waiver(ctx,client):
+    from app import dataset as dsmod
+    from app.db import SessionLocal
+    from app.models import Project
+
+    h,p=ctx
+    collar=rec(p,'collar',{
+        'hole_id':'DD-QA','kind':'hole','lat':-3.1,'lon':32.2,
+        'elevation_m':500.0,'depth_m':10.0,
+    })
+    primary=rec(p,'interval',{
+        'hole_id':'DD-QA','from_m':0.0,'to_m':1.0,'kind':'assay',
+        'value_num':10.0,'unit':'g/t','batch_id':'BATCH-1',
+    })
+    controls=[
+        rec(p,'interval',{
+            'hole_id':'DD-QA','from_m':0.0,'to_m':1.0,'kind':'assay',
+            'value_num':0.01,'unit':'g/t','qa_role':'blank',
+            'detection_limit':0.02,'batch_id':'BATCH-1',
+        }),
+        rec(p,'interval',{
+            'hole_id':'DD-QA','from_m':1.0,'to_m':2.0,'kind':'assay',
+            'value_num':9.8,'unit':'g/t','qa_role':'standard',
+            'certified_value':10.0,'tolerance_pct':5,'batch_id':'BATCH-1',
+        }),
+        rec(p,'interval',{
+            'hole_id':'DD-QA','from_m':0.0,'to_m':1.0,'kind':'assay',
+            'value_num':10.1,'unit':'g/t','qa_role':'duplicate',
+            'duplicate_of_interval_uuid':primary['record_uuid'],'tolerance_pct':10,
+            'batch_id':'BATCH-1',
+        }),
+    ]
+    assert set(st(push(client,h,collar,primary,*controls)))=={'accepted'}
+
+    def project_dataset():
+        db=SessionLocal()
+        try:
+            return dsmod.build(db,db.get(Project,p))
+        finally:
+            db.close()
+
+    initial=project_dataset()
+    primary_row=next(row for row in initial['intervals'] if row['record_uuid']==primary['record_uuid'])
+    assert primary_row['value_num']==10.0
+    assert primary_row['qa_status']=='pass'
+    assert {row['status'] for row in initial['qa_checks'] if row['source']=='downhole_interval'}=={'pass'}
+
+    failed_blank=rec(p,'interval',{
+        'hole_id':'DD-QA','from_m':0.0,'to_m':1.0,'kind':'assay',
+        'value_num':0.5,'unit':'g/t','qa_role':'blank',
+        'detection_limit':0.02,'batch_id':'BATCH-1',
+    })
+    assert st(push(client,h,failed_blank))==['accepted']
+    failed=project_dataset()
+    failed_row=next(row for row in failed['intervals'] if row['record_uuid']==primary['record_uuid'])
+    assert failed_row['value_num']==10.0
+    assert failed_row['qa_status']=='blocked'
+    assert failed['processing_counts']['downhole_assay_interval_blocked_count']==1
+
+    waiver=client.post(
+        f'/projects/{p}/qa/waivers',
+        json={'batch_id':'batch-1','reason':'Reviewed certified assay and control evidence'},
+        headers=h,
+    )
+    assert waiver.status_code==201
+    assert waiver.json()['batch_id']=='BATCH-1'
+    waived=project_dataset()
+    waived_row=next(row for row in waived['intervals'] if row['record_uuid']==primary['record_uuid'])
+    assert waived_row['value_num']==10.0
+    assert waived_row['qa_status']=='waived'
+    assert waived['processing_counts']['downhole_assay_interval_waived_count']==1
+
+
+def test_real_project_records_feed_qaqc_filtered_block_model_and_report(ctx,client):
+    h,p=ctx
+    records=[]
+    failed_primary=None
+    for i in range(6):
+        hole=f'DD-E2E-{i+1}'
+        lat=-3.1+(i//3)*0.0004
+        lon=32.2+(i%3)*0.0004
+        batch='FAILED-BATCH' if i==0 else 'UNASSESSED-BATCH'
+        records.append(rec(p,'collar',{
+            'hole_id':hole,'kind':'hole','lat':lat,'lon':lon,
+            'elevation_m':500.0,'depth_m':100.0,'gps_accuracy_m':2.0,
+            'elevation_source':'dgps',
+        }))
+        records.extend([
+            rec(p,'survey',{'hole_id':hole,'depth_m':0.0,'azimuth_deg':0.0,'dip_deg':90.0}),
+            rec(p,'survey',{'hole_id':hole,'depth_m':100.0,'azimuth_deg':0.0,'dip_deg':90.0}),
+        ])
+        primary=rec(p,'interval',{
+            'hole_id':hole,'from_m':0.0,'to_m':100.0,'kind':'assay',
+            'value_num':float(i+1),'unit':'g/t','batch_id':batch,
+        })
+        if i==0: failed_primary=primary
+        records.extend([
+            primary,
+            rec(p,'interval',{
+                'hole_id':hole,'from_m':0.0,'to_m':100.0,'kind':'lithology',
+                'value_text':'ORE','unit':'g/t',
+            }),
+        ])
+    records.append(rec(p,'interval',{
+        'hole_id':'DD-E2E-1','from_m':0.0,'to_m':100.0,'kind':'assay',
+        'value_num':0.5,'unit':'g/t','qa_role':'blank','detection_limit':0.01,
+        'batch_id':'FAILED-BATCH',
+    }))
+    assert failed_primary is not None
+    pushed=client.post('/sync/push',json={'records':records},headers=h)
+    assert pushed.status_code==200
+    assert all(row['status']=='accepted' for row in pushed.json()['accepted'])
+
+    created=client.post('/jobs',json={
+        'project_id':p,'engine':'resource_block_model','params':{
+            'domain':'ORE','bulk_density_t_m3':2.7,'block_size_m':25,
+            'search_radius_m':100,'composite_length_m':10,
+            'minimum_coverage':0.8,'minimum_neighbours':3,'maximum_neighbours':12,
+            'cutoff_grade_gpt':0.0,
+        },
+    },headers=h)
+    assert created.status_code==202
+    job=client.get(f"/jobs/{created.json()['id']}",headers=h)
+    assert job.status_code==200
+    result=job.json()
+    assert result['status']=='done',result.get('error')
+    assert result['engine_version']
+    assert result['input_hash']==result['result']['input_hash']
+    assert result['result']['composite_count']==50
+    assert result['result']['downhole_assay_qa']['intervals_blocked']==1
+    assert {row['hole_id'] for row in result['result']['composites']}=={
+        'DD-E2E-2','DD-E2E-3','DD-E2E-4','DD-E2E-5','DD-E2E-6',
+    }
+
+    pdf=client.get(f"/jobs/{result['id']}/report.pdf",headers=h)
+    assert pdf.status_code==200
+    assert pdf.headers['content-type'].startswith('application/pdf')
+    assert pdf.content.startswith(b'%PDF')
+
 def test_attachment_success_and_duplicate_is_idempotent(ctx,client):
     from PIL import Image
     import io

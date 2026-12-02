@@ -32,7 +32,7 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgis/postgis:16-3.4
@@ -123,6 +123,23 @@ jobs:
           ).fetchone() == (None,)
           connection.close()
           PY
+      - name: PostgreSQL backup and isolated restore rehearsal
+        env:
+          BACKUP_DIR: ${{ runner.temp }}/chimbasmart-backup
+        run: |
+          set -eu
+          sudo apt-get install -y postgresql-client-16
+          libpq_url="${TEST_POSTGRES_URL/postgresql+psycopg:/postgresql:}"
+          psql "$libpq_url" -v ON_ERROR_STOP=1 \
+            -c "CREATE TABLE backup_acceptance (id integer PRIMARY KEY, marker text NOT NULL)" \
+            -c "INSERT INTO backup_acceptance VALUES (1, 'restored')"
+          backup_file="$(DATABASE_URL="$TEST_POSTGRES_URL" BACKUP_DIR="$BACKUP_DIR" \
+            bash ChimbaSmart_v0.5.0-rc3/scripts/backup_postgres.sh)"
+          restore_url="postgresql://chimba:test-only-password@localhost:5432/chimbasmart_restore_test"
+          bash ChimbaSmart_v0.5.0-rc3/scripts/restore_postgres_verify.sh "$backup_file" "$restore_url"
+          result="$(psql "$restore_url" -At -v ON_ERROR_STOP=1 \
+            -c "SELECT marker FROM backup_acceptance WHERE id=1")"
+          test "$result" = "restored"
       - name: Frontend JavaScript syntax
         run: |
           node --check ChimbaSmart_v0.5.0-rc3/frontend/app.js
@@ -205,3 +222,71 @@ jobs:
           path: test-results/
           retention-days: 7
           if-no-files-found: ignore
+  container-deployment:
+    runs-on: ubuntu-latest
+    env:
+      POSTGRES_PASSWORD: ci-only-postgres-password
+      JWT_SECRET: ci-only-jwt-secret-0123456789-abcdef0123456789
+      DOMAIN: chimba.example.test
+      CORS_ORIGINS: "https://localhost,capacitor://localhost"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify production-like Compose application
+        working-directory: ChimbaSmart_v0.5.0-rc3
+        run: |
+          set -eu
+          docker compose up -d --build db redis api worker
+          trap 'docker compose down --volumes --remove-orphans' EXIT
+          ready=0
+          for attempt in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:8000/ready > "$RUNNER_TEMP/chimba-ready.json"; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" -eq 1
+          python - "$RUNNER_TEMP/chimba-ready.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              data=json.load(handle)
+          assert data["status"] == "ready", data
+          assert data["database"] == "ok" and data["redis"] == "ok", data
+          assert data["attachments"] == "ok", data
+          PY
+          docker compose exec -T api python -m app.cli create-user ci-admin ci-only-password-123 --role admin
+          python - <<'PY'
+          import json, time, urllib.request, uuid
+          base="http://127.0.0.1:8000"
+          def request(path, payload=None, token=None):
+              body=None if payload is None else json.dumps(payload).encode()
+              headers={"Content-Type":"application/json"}
+              if token:
+                  headers["Authorization"]="Bearer "+token
+              req=urllib.request.Request(base+path,data=body,headers=headers)
+              with urllib.request.urlopen(req,timeout=10) as response:
+                  return json.load(response)
+          token=request("/auth/login",{"username":"ci-admin","password":"ci-only-password-123"})["access_token"]
+          project=request("/projects",{"name":"Compose acceptance"},token)["id"]
+          now="2026-12-02T00:00:00Z"
+          record={
+              "record_uuid":str(uuid.uuid4()),"project_id":project,"record_type":"orientation",
+              "payload":{"lat":-3.1,"lon":32.2,"strike_deg":10,"dip_deg":40,"kind":"surveyed"},
+              "created_at_utc":now,"updated_at_utc":now,"device_id":"compose-ci",
+              "source_method":"compose-ci","crs":"EPSG:4326",
+          }
+          accepted=request("/sync/push",{"records":[record]},token)["accepted"]
+          assert accepted[0]["status"]=="accepted", accepted
+          job=request("/jobs",{"project_id":project,"engine":"orientation","params":{}},token)
+          deadline=time.monotonic()+60
+          while time.monotonic()<deadline:
+              result=request("/jobs/"+job["id"],token=token)
+              if result["status"] not in ("queued","running"):
+                  assert result["status"]=="done", result
+                  assert result["result"]["plane"], result
+                  print("API → PostgreSQL → Redis/RQ worker → persisted job result: PASS")
+                  break
+              time.sleep(1)
+          else:
+              raise AssertionError("RQ worker did not finish the orientation job")
+          PY

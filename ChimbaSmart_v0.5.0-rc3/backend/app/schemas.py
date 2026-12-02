@@ -1,5 +1,5 @@
-from pydantic import BaseModel,Field,field_validator
-from typing import Any
+from pydantic import BaseModel,Field,field_validator,model_validator
+from typing import Any,Literal
 import re
 from datetime import datetime
 class RecordIn(BaseModel):
@@ -53,6 +53,46 @@ class ProjectIn(BaseModel):
     elevation_datum:str='unknown'
     boundaries:list[dict[str,Any]]|None=None
     geological_metadata:dict[str,Any]|None=None
+    @field_validator('projected_crs')
+    @classmethod
+    def validate_projected_crs(cls,value):
+        return _validate_projected_crs(value)
+
+class ProjectMetadataPatch(BaseModel):
+    projected_crs:str|None=Field(None,min_length=4,max_length=40)
+    coordinate_units:Literal['metres']|None=None
+    elevation_datum:str|None=Field(None,min_length=1,max_length=100)
+    @field_validator('projected_crs')
+    @classmethod
+    def validate_projected_crs(cls,value):
+        return _validate_projected_crs(value) if value is not None else value
+    @field_validator('elevation_datum')
+    @classmethod
+    def normalize_datum(cls,value):
+        return value.strip() if value is not None else value
+    @model_validator(mode='after')
+    def require_setting(self):
+        if all(getattr(self,key) is None for key in ('projected_crs','coordinate_units','elevation_datum')):
+            raise ValueError('Weka angalau CRS, coordinate_units au elevation_datum')
+        if self.elevation_datum=='':
+            raise ValueError('elevation_datum haiwezi kuwa tupu')
+        return self
+
+def _validate_projected_crs(value):
+    normalized=value.strip()
+    if normalized.lower() in ('auto','arc1960'):
+        return normalized.lower()
+    if not re.fullmatch(r'(?i)EPSG:\d{4,6}',normalized):
+        raise ValueError('projected_crs iwe auto, arc1960 au EPSG code')
+    try:
+        from pyproj import CRS
+        if not CRS.from_user_input(normalized).is_projected:
+            raise ValueError('projected_crs lazima iwe projected CRS, si geographic CRS')
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError('projected_crs EPSG code haijatambulika') from exc
+    return normalized.upper()
 class MemberIn(BaseModel):
     username:str=Field(min_length=3,max_length=100)
     role:str='member'

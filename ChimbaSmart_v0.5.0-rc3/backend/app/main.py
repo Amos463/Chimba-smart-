@@ -427,6 +427,27 @@ def new_project(b:ProjectIn,user:User=Depends(current_user),db:Session=Depends(g
             'country':p.country,'location_name':p.location_name,'coordinate_units':p.coordinate_units,
             'elevation_datum':p.elevation_datum,'boundaries':json.loads(p.boundaries_json) if p.boundaries_json else None,
             'geological_metadata':json.loads(p.geological_metadata_json) if p.geological_metadata_json else None}
+
+@app.patch('/projects/{pid}/metadata')
+def update_project_metadata(pid:str,b:ProjectMetadataPatch,request:Request,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    project=require_permission(db,user,pid,'manage_project')
+    before={
+        'projected_crs':project.projected_crs,
+        'coordinate_units':project.coordinate_units,
+        'elevation_datum':project.elevation_datum,
+    }
+    values=b.model_dump(exclude_unset=True)
+    if 'projected_crs' in values: project.projected_crs=values['projected_crs']
+    if 'coordinate_units' in values: project.coordinate_units=values['coordinate_units']
+    if 'elevation_datum' in values: project.elevation_datum=values['elevation_datum']
+    audit(db,request,'project.metadata_updated',actor_id=user.id,project_id=pid,
+          resource_type='project',resource_id=pid,details={'before':before,'after':values})
+    db.commit()
+    return {
+        'id':project.id,'name':project.name,'projected_crs':project.projected_crs,
+        'coordinate_units':project.coordinate_units,'elevation_datum':project.elevation_datum,
+    }
+
 @app.get('/projects')
 def my_projects(user:User=Depends(current_user),db:Session=Depends(get_db)):
     q=db.query(Project) if user.role=='admin' else db.query(Project).join(ProjectMember,ProjectMember.project_id==Project.id).filter(ProjectMember.user_id==user.id)
@@ -823,12 +844,30 @@ def run_job(job_id):
                 ds['_loop_extent']=params.get('extent')
         elif j.engine=='pygimli':
             survey_id=params.get('survey_id')
+            ds['_ert_analysis_type']=params.get('analysis_type','forward')
             electrodes=params.get('electrodes')
             measurements=params.get('measurements')
             if survey_id:
+                survey=next((r for r in ds.get('geophysical_surveys',[])
+                    if str(r.get('survey_id','')).upper()==str(survey_id).upper()),None)
+                if survey:
+                    ds['ert_survey_metadata']={
+                        'survey_id':survey['survey_id'],'array_type':survey.get('array_type'),
+                        'electrode_spacing_m':survey.get('electrode_spacing_m'),
+                        'datum':survey.get('datum'),
+                        'projected_crs':ds.get('project_metadata',{}).get('projected_crs'),
+                        'coordinate_units':ds.get('project_metadata',{}).get('coordinate_units'),
+                        'elevation_datum':ds.get('project_metadata',{}).get('elevation_datum'),
+                    }
                 electrodes=[
-                    [float(r['easting']),float(r['northing']),float(r.get('elevation_m') or 0)]
-                    for r in ds.get('ert_electrodes',[]) if str(r.get('survey_id','')).upper()==str(survey_id).upper()
+                    [float(r['easting']),float(r['northing']),
+                     float(r['elevation_m']) if r.get('elevation_m') is not None else None]
+                    for r in sorted(ds.get('ert_electrodes',[]),key=lambda row:row['electrode_index'])
+                    if str(r.get('survey_id','')).upper()==str(survey_id).upper()
+                ]
+                ds['_ert_electrode_qualities']=[
+                    r.get('quality','unknown') for r in sorted(ds.get('ert_electrodes',[]),key=lambda row:row['electrode_index'])
+                    if str(r.get('survey_id','')).upper()==str(survey_id).upper()
                 ]
                 measurements=[
                     {k:r[k] for k in ('a_index','b_index','m_index','n_index','apparent_resistivity_ohm_m','current_a','voltage_v','quality') if r.get(k) is not None}
@@ -843,6 +882,7 @@ def run_job(job_id):
             ds['_geophysics_measurements']=[
                 {'a':r['a'],'b':r['b'],'m':r['m'],'n':r['n']} |
                 ({'rhoa':r['rhoa']} if r.get('rhoa') is not None else {})
+                | {'quality':r.get('quality','unknown')}
                 for r in (measurements or [])
                 if all(r.get(k) is not None for k in ('a','b','m','n'))
             ]
@@ -852,6 +892,22 @@ def run_job(job_id):
         errs=e.validate(ds)+([] if e.adapter_ready else ['Adapter ya engine hii bado haijaandikwa'])+([] if e.library_installed else [f'Maktaba {e.requires} haijasakinishwa'])
         if errs: j.status='rejected'; j.error='; '.join(errs)
         else:
+            if j.engine=='pygimli' and params.get('analysis_type')=='inversion':
+                metadata=ds.get('ert_survey_metadata')
+                if metadata:
+                    if not metadata.get('array_type'): raise ValueError('ERT inversion inahitaji array_type kwenye survey metadata')
+                    if not metadata.get('electrode_spacing_m') or metadata['electrode_spacing_m']<=0:
+                        raise ValueError('ERT inversion inahitaji electrode_spacing_m chanya')
+                    if not metadata.get('datum') or metadata['datum']=='unknown':
+                        raise ValueError('ERT inversion inahitaji elevation datum ya survey')
+                    if not metadata.get('projected_crs') or metadata['projected_crs'] in ('auto','arc1960'):
+                        raise ValueError('ERT inversion inahitaji project projected_crs iliyo wazi (EPSG)')
+                    if metadata.get('coordinate_units')!='metres':
+                        raise ValueError('ERT inversion inahitaji project coordinates in metres')
+                    if not metadata.get('elevation_datum') or metadata['elevation_datum']=='unknown':
+                        raise ValueError('ERT inversion inahitaji elevation_datum ya project')
+                if any(point[2] is None for point in (ds.get('_geophysics_electrodes') or [])):
+                    raise ValueError('ERT inversion inahitaji elevation ya kila electrode; hakuna zero elevation ya kubashiriwa')
             result=e.run(ds,params)
             if isinstance(result,dict):
                 result.setdefault('input_hash',ds['input_hash'])
@@ -974,6 +1030,20 @@ def get_job(jid:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
     return {'id':j.id,'engine':j.engine,'engine_version':j.engine_version,'status':j.status,'input_hash':j.input_hash,'params':json.loads(j.params_json),
         'result':json.loads(j.result_json) if j.result_json else None,'warnings':json.loads(j.warnings_json or '[]'),'error':j.error,'review_state':j.review_state,
         'created_at':j.created_at,'started_at':j.started_at,'finished_at':j.finished_at}
+@app.get('/jobs/{jid}/report.pdf')
+def job_report_pdf(jid:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    job=db.get(Job,jid)
+    if not job: raise HTTPException(404,'Kazi haipo')
+    project=need_member(db,user,job.project_id)
+    ds=dataset.build(db,project)
+    try:
+        content,media_type=report.to_pdf(report.build_job_html(
+            user.username,ds['project_metadata'],ds,job))
+    except RuntimeError as exc:
+        raise HTTPException(503,str(exc)) from exc
+    if media_type!='application/pdf': raise HTTPException(503,'PDF haipatikani; wasiliana na msimamizi.')
+    return Response(content,media_type=media_type,headers={
+        'Content-Disposition':f'attachment; filename=chimbasmart-job-{job.id}.pdf'})
 @app.get('/projects/{pid}/jobs')
 def list_jobs(pid:str,limit:int=20,user:User=Depends(current_user),db:Session=Depends(get_db)):
     """Recent jobs (without heavy results) so a user can reopen a result after closing the screen."""

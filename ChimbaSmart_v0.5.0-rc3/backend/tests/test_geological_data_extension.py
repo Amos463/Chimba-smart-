@@ -25,11 +25,14 @@ def test_project_and_geological_extension_records_sync(ctx, client):
             'electrode_spacing_m': 5.0, 'lat': -3.1, 'lon': 32.2,
             'datum': 'MSL', 'field_metadata': {'instrument': 'test'},
         }),
-        rec(p, 'ert_electrode', {
-            'survey_id': 'ERT-1', 'electrode_index': 0, 'electrode_id': 'E1',
-            'easting': 100.0, 'northing': 200.0, 'elevation_m': 500.0,
-            'quality': 'good',
-        }),
+        *[
+            rec(p, 'ert_electrode', {
+                'survey_id': 'ERT-1', 'electrode_index': i, 'electrode_id': f'E{i+1}',
+                'easting': 100.0 + i * 5, 'northing': 200.0, 'elevation_m': 500.0,
+                'quality': 'good',
+            })
+            for i in range(4)
+        ],
         rec(p, 'ert_measurement', {
             'survey_id': 'ERT-1', 'sequence': 1, 'a_index': 0, 'b_index': 1,
             'm_index': 2, 'n_index': 3, 'apparent_resistivity_ohm_m': 42.0,
@@ -73,6 +76,26 @@ def test_project_metadata_is_persisted(ctx, client):
     assert created['mine_site_name'] == 'Test Mine'
     assert created['elevation_datum'] == 'MSL'
     assert created['geological_metadata']['domain_model'] == 'preliminary'
+    updated=client.patch(f"/projects/{created['id']}/metadata",json={
+        'projected_crs':'EPSG:32736','coordinate_units':'metres','elevation_datum':'Local benchmark 2026',
+    },headers=h)
+    assert updated.status_code==200
+    assert updated.json()['projected_crs']=='EPSG:32736'
+    assert updated.json()['elevation_datum']=='Local benchmark 2026'
+    from app.db import SessionLocal
+    from app.models import AuditEvent
+    db=SessionLocal()
+    try:
+        event=db.query(AuditEvent).filter_by(
+            project_id=created['id'],action='project.metadata_updated'
+        ).one()
+        import json
+        assert json.loads(event.details_json)['after']['elevation_datum']=='Local benchmark 2026'
+    finally:
+        db.close()
+    assert client.patch(f"/projects/{created['id']}/metadata",json={
+        'projected_crs':'EPSG:4326',
+    },headers=h).status_code==422
 
 
 def test_density_structure_and_ert_csv_templates_parse():
@@ -99,3 +122,47 @@ def test_density_structure_and_ert_csv_templates_parse():
         "ert_electrode",
     )
     assert electrode["ok"] is True
+
+
+def test_ert_measurements_reject_missing_electrodes_and_duplicate_configurations(ctx,client):
+    h,p=ctx
+    records=[
+        rec(p,'ert_survey',{
+            'survey_id':'ERT-QA','method':'ERT','array_type':'Wenner',
+            'electrode_spacing_m':5.0,'datum':'MSL',
+        }),
+        *[
+            rec(p,'ert_electrode',{
+                'survey_id':'ERT-QA','electrode_index':i,
+                'easting':float(i*5),'northing':0.0,'elevation_m':500.0,'quality':'good',
+            })
+            for i in range(4)
+        ],
+        rec(p,'ert_measurement',{
+            'survey_id':'ERT-QA','sequence':1,'a_index':0,'b_index':1,
+            'm_index':2,'n_index':3,'apparent_resistivity_ohm_m':42.0,'quality':'good',
+        }),
+    ]
+    response=client.post('/sync/push',json={'records':records},headers=h)
+    assert response.status_code==200
+    assert [row['status'] for row in response.json()['accepted']]==['accepted']*len(records)
+
+    duplicate=rec(p,'ert_measurement',{
+        'survey_id':'ERT-QA','sequence':2,'a_index':0,'b_index':1,
+        'm_index':2,'n_index':3,'apparent_resistivity_ohm_m':43.0,'quality':'good',
+    })
+    missing=rec(p,'ert_measurement',{
+        'survey_id':'ERT-QA','sequence':3,'a_index':0,'b_index':1,
+        'm_index':2,'n_index':8,'apparent_resistivity_ohm_m':43.0,'quality':'good',
+    })
+    zero_voltage=rec(p,'ert_measurement',{
+        'survey_id':'ERT-QA','sequence':4,'a_index':0,'b_index':1,
+        'm_index':3,'n_index':2,'voltage_v':0.0,'current_a':1.0,
+    })
+    invalid=client.post('/sync/push',json={'records':[duplicate,missing,zero_voltage]},headers=h)
+    assert invalid.status_code==200
+    acks=invalid.json()['accepted']
+    assert [row['status'] for row in acks]==['invalid']*3
+    assert 'configuration' in acks[0]['detail']
+    assert 'electrode_index' in acks[1]['detail']
+    assert acks[2]['retry'] is False

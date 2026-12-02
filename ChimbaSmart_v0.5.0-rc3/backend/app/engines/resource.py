@@ -187,7 +187,10 @@ def build_composites(ds: dict, length: float, minimum_coverage: float, *,
     lithology_by_hole: dict[str, list[dict]] = defaultdict(list)
     for row in ds.get("intervals", []):
         hole_id = str(row.get("hole_id", ""))
-        if row.get("kind") == "assay" and row.get("value_num") is not None:
+        if (row.get("kind") == "assay" and row.get("value_num") is not None
+                and row.get("qa_role", "primary") == "primary"
+                and row.get("qa_status") != "blocked"
+                and not row.get("below_detection", False)):
             assays_by[hole_id].append(row)
         elif row.get("kind") == "lithology":
             lithology_by_hole[hole_id].append(row)
@@ -490,7 +493,8 @@ def estimate_blocks(ds: dict, params: dict) -> dict:
         ("IDW si kriging; hakuna variogram wala uncertainty model." if method == "idw" else "3D ordinary kriging ni exploratory; variogram, anisotropy na uncertainty zinahitaji geostatistical review."),
         (f"Density ya domain {requested_domain} = {density_by_lithology[requested_domain]:g} t/m³ imetoka kwenye density_by_lithology." if requested_domain in density_by_lithology else f"Density ya domain {requested_domain} = {density:g} t/m³ imetolewa wazi na mtumiaji; haijatokana na density measurements."),
         "Domain ni filter ya lithology ya downhole; boundaries za 3D hazijafungwa na geological surfaces.",
-        "Downhole interval QA/QC haijaunganishwa kwenye estimator hii; hakiki assay certificates na controls kabla ya matumizi.",
+        "Downhole intervals zenye failed/unresolved QA/QC zimeondolewa; intervals zisizo na controls zimewekewa hali ya not_assessed.",
+        "Assays zilizo chini ya detection limit zimeondolewa kwenye composites; raw values zimehifadhiwa, bila imputation.",
         "Tonnage na contained metal ni hesabu za blocks zilizokadiriwa tu, si resource statement.",
         "Blocks zisizokuwa na majirani wa kutosha zimeachwa bila estimate; usizihesabu kama zero grade."]
     if imprecise:
@@ -564,6 +568,20 @@ def estimate_blocks(ds: dict, params: dict) -> dict:
             "top_cut_applied_count": top_cut_count,
             "grid_cells": int(total_cells),
         },
+        "downhole_assay_qa": {
+            "intervals_in_dataset": sum(1 for row in ds.get("intervals", [])
+                if row.get("kind") == "assay" and row.get("qa_role", "primary") == "primary"),
+            "composites_used": len(selected),
+            "intervals_blocked": sum(1 for row in ds.get("intervals", [])
+                if row.get("kind") == "assay" and row.get("qa_role", "primary") == "primary"
+                and row.get("qa_status") == "blocked"),
+            "intervals_waived": sum(1 for row in ds.get("intervals", [])
+                if row.get("kind") == "assay" and row.get("qa_role", "primary") == "primary"
+                and row.get("qa_status") == "waived"),
+            "controls": [check for check in ds.get("qa_checks", [])
+                if check.get("source") == "downhole_interval"],
+            "waivers": ds.get("qa_waivers", []),
+        },
         "assumptions": {
             "composite_length_m": composite_length, "minimum_coverage": minimum_coverage,
             "block_size_m": block_size, "search_radius_m": search_radius,
@@ -577,7 +595,7 @@ def estimate_blocks(ds: dict, params: dict) -> dict:
             "density_is_user_supplied_constant": requested_domain not in density_by_lithology,
             "density_selected_by_lithology_domain": bool(density_by_lithology),
             "domain_is_selected_from_downhole_lithology_intervals": True,
-            "qa_qc_of_downhole_interval_assays_not_yet_integrated": True,
+            "downhole_qaqc_filtering_applied": True,
         },
         "cross_validation": cross_validation,
         "cutoff_sensitivity": cutoff_sensitivity,

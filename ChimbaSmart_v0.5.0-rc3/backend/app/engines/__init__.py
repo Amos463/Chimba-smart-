@@ -134,7 +134,11 @@ class DownholeComposite(Engine):
         if not 0<=coverage<=1: raise ValueError('minimum_coverage lazima iwe 0..1')
         groups={}
         for item in ds['intervals']:
-            if item['kind']=='assay' and item.get('value_num') is not None: groups.setdefault(item['hole_id'],[]).append(item)
+            if (item['kind']=='assay' and item.get('value_num') is not None
+                    and item.get('qa_role','primary')=='primary'
+                    and item.get('qa_status')!='blocked'
+                    and not item.get('below_detection',False)):
+                groups.setdefault(item['hole_id'],[]).append(item)
         out=[]
         for hole,items in groups.items():
             units={x.get('unit','g/t') for x in items}
@@ -149,7 +153,7 @@ class DownholeComposite(Engine):
                 grade=weighted/covered if covered>0 and ratio>=coverage else None
                 out.append({'hole_id':hole,'from_m':round(start,4),'to_m':round(stop,4),'length_m':round(stop-start,4),'covered_m':round(covered,4),'coverage':round(ratio,4),'grade':grade,'unit':unit})
                 start=stop
-        return {'method':'length_weighted_downhole_compositing','composite_length_m':length,'minimum_coverage':coverage,'composites':out,'input_hash':ds['input_hash'],'crs':ds['crs']}
+        return {'method':'length_weighted_downhole_compositing','composite_length_m':length,'minimum_coverage':coverage,'composites':out,'input_hash':ds['input_hash'],'crs':ds['crs'],'warnings':list(ds.get('processing_warnings',[]))}
 
 class PyKrige(Engine):
     name='pykrige'; version='1.1'; requires='pykrige'; adapter_ready=True
@@ -325,14 +329,23 @@ class LoopStructuralModel(Engine):
         total_vertices=total_triangles=0
         surface_extractor=getattr(feature,'surfaces',None)
         if callable(surface_extractor):
-            for surface in surface_extractor(value=0.0) or []:
-                vertices=np.asarray(surface.vertices,dtype=float)
-                triangles=np.asarray(surface.triangles,dtype=int)
-                if vertices.ndim==2 and vertices.shape[1]==3 and triangles.ndim==2 and triangles.shape[1]==3:
-                    total_vertices+=len(vertices); total_triangles+=len(triangles)
-                    if total_vertices>100000 or total_triangles>200000:
-                        raise ValueError('LoopStructural surface meshes zimezidi ukubwa wa export; punguza nelements')
-                    surface_meshes.append({'vertices':vertices.tolist(),'triangles':triangles.tolist()})
+            levels=sorted({float(c['val']) for c in constraints if c.get('val') is not None})
+            if not levels:
+                levels=[0.0]
+            for level in levels:
+                for surface in surface_extractor(value=level) or []:
+                    vertices=np.asarray(surface.vertices,dtype=float)
+                    triangles=np.asarray(surface.triangles,dtype=int)
+                    if vertices.ndim==2 and vertices.shape[1]==3 and triangles.ndim==2 and triangles.shape[1]==3:
+                        total_vertices+=len(vertices); total_triangles+=len(triangles)
+                        if total_vertices>100000 or total_triangles>200000:
+                            raise ValueError('LoopStructural surface meshes zimezidi ukubwa wa export; punguza nelements')
+                        surface_meshes.append({
+                            'surface_name':feature_name,
+                            'isovalue':level,
+                            'vertices':vertices.tolist(),
+                            'triangles':triangles.tolist(),
+                        })
         warnings=list(self.warnings)
         if not surface_meshes:
             warnings.append('LoopStructural scalar field ipo lakini isosurface mesh haikutolewa; viewer haiwezi kuonyesha uso huu kama mesh.')
@@ -347,13 +360,88 @@ class LoopStructuralModel(Engine):
 
 class PyGIMLiERT(Engine):
     name='pygimli'; version='1.6.1'; requires='pygimli'; adapter_ready=True
-    warnings=['pyGIMLi supports synthetic forward simulation and measured-data inversion when rhoa, electrode geometry and error assumptions are supplied.']
+    warnings=['pyGIMLi output requires explicit electrode geometry, measurement provenance and geophysical interpretation.']
+    @staticmethod
+    def _profile_coordinates(electrodes,spacing_m=None):
+        coordinates=np.asarray(electrodes,dtype=float)
+        horizontal=coordinates[:,:2]
+        direction=horizontal[-1]-horizontal[0]
+        length=float(np.linalg.norm(direction))
+        if length<=0:
+            raise ValueError('ERT electrode profile needs distinct first and last horizontal coordinates')
+        direction/=length
+        cross_track=np.abs((horizontal-horizontal[0])@np.array([-direction[1],direction[0]]))
+        tolerance=max(0.5,0.1*float(spacing_m)) if spacing_m else 0.5
+        if np.max(cross_track)>tolerance:
+            raise ValueError('2D pyGIMLi inversion requires electrodes on one approximately straight profile; use a 3D ERT engine for non-linear arrays')
+        profile=np.column_stack((
+            (horizontal-horizontal[0])@direction,
+            coordinates[:,2]-float(np.max(coordinates[:,2])),
+        ))
+        return profile,direction
     def validate(self,ds):
         electrodes=ds.get('_geophysics_electrodes') or ds.get('geophysics_electrodes') or []
         measurements=ds.get('_geophysics_measurements') or ds.get('geophysics_measurements') or []
-        if len(electrodes)<4: return ['pyGIMLi ERT requires at least 4 electrodes']
-        if len(measurements)<1: return ['pyGIMLi ERT requires at least 1 four-point measurement']
-        return []
+        errors=[]
+        if len(electrodes)<4: errors.append('pyGIMLi ERT requires at least 4 electrodes')
+        if len(measurements)<1: errors.append('pyGIMLi ERT requires at least 1 four-point measurement')
+        for index,electrode in enumerate(electrodes):
+            if not isinstance(electrode,(list,tuple)) or len(electrode)!=3:
+                errors.append(f'Electrode {index} must be [easting, northing, elevation]')
+                continue
+            try: coordinates=np.asarray(electrode,dtype=float)
+            except (TypeError,ValueError): errors.append(f'Electrode {index} coordinates must be numeric'); continue
+            if not np.isfinite(coordinates).all(): errors.append(f'Electrode {index} coordinates must be finite')
+        coordinate_array=None
+        if len(electrodes)>=4 and not any('Electrode ' in error for error in errors):
+            coordinate_array=np.asarray(electrodes,dtype=float)
+        if coordinate_array is not None:
+            spacing=(ds.get('ert_survey_metadata') or {}).get('electrode_spacing_m')
+            try: self._profile_coordinates(coordinate_array,spacing)
+            except ValueError as error: errors.append(str(error))
+        seen=set()
+        for index,measurement in enumerate(measurements):
+            if ds.get('_ert_analysis_type')=='inversion' and measurement.get('quality','good')!='good':
+                errors.append(f'Measurement {index} quality must be good before inversion')
+            indices=[measurement.get(k) for k in ('a','b','m','n')]
+            if any(value is None for value in indices) or len(set(indices))!=4:
+                errors.append(f'Measurement {index} requires four distinct A/B/M/N indices')
+                continue
+            if any(not isinstance(value,int) or value<0 or value>=len(electrodes) for value in indices):
+                errors.append(f'Measurement {index} electrode index out of range')
+                continue
+            if coordinate_array is not None and (
+                    np.linalg.norm(coordinate_array[indices[0]]-coordinate_array[indices[1]])<=0
+                    or np.linalg.norm(coordinate_array[indices[2]]-coordinate_array[indices[3]])<=0):
+                errors.append(f'Measurement {index} current/potential electrode pairs must have non-zero spacing')
+            config=tuple(indices)
+            if config in seen: errors.append(f'Measurement {index} duplicates an A/B/M/N configuration')
+            seen.add(config)
+            rhoa=measurement.get('rhoa')
+            try: valid_rhoa=rhoa is not None and np.isfinite(float(rhoa)) and float(rhoa)>0
+            except (TypeError,ValueError): valid_rhoa=False
+            if ds.get('_ert_analysis_type')=='inversion' and not valid_rhoa:
+                errors.append(f'Measurement {index} requires positive finite measured apparent resistivity')
+            elif rhoa is not None and not valid_rhoa:
+                errors.append(f'Measurement {index} apparent resistivity must be positive and finite')
+        if ds.get('crs') is None: errors.append('ERT inversion requires a configured projected CRS')
+        if ds.get('_ert_analysis_type')=='inversion' and any(
+                quality!='good' for quality in ds.get('_ert_electrode_qualities',[])):
+            errors.append('ERT inversion requires electrode quality=good for every electrode')
+        if ds.get('ert_survey_metadata'):
+            metadata=ds['ert_survey_metadata']
+            supported_arrays={'wenner','wenner-schlumberger','schlumberger','dipole-dipole','pole-dipole','pole-pole'}
+            if str(metadata.get('array_type') or '').strip().lower() not in supported_arrays:
+                errors.append('ERT survey array_type must be a supported named array')
+            if not metadata.get('electrode_spacing_m') or metadata['electrode_spacing_m']<=0: errors.append('ERT electrode_spacing_m must be positive')
+            if not metadata.get('datum') or metadata['datum']=='unknown': errors.append('ERT elevation datum must be declared')
+            spacing=float(metadata.get('electrode_spacing_m') or 0)
+            if coordinate_array is not None and spacing>0:
+                distances=[float(np.linalg.norm(right-left)) for left,right in zip(coordinate_array,coordinate_array[1:])]
+                if any(not np.isfinite(distance) or distance<=0 or abs(distance-spacing)>max(0.05,spacing*0.1)
+                       for distance in distances):
+                    errors.append('ERT electrode coordinates must follow electrode_spacing_m within 10%')
+        return errors
     def run(self,ds,p):
         import pygimli as pg
         from pygimli.physics import ert
@@ -361,9 +449,23 @@ class PyGIMLiERT(Engine):
         electrodes=p.get('electrodes') or ds.get('_geophysics_electrodes') or ds.get('geophysics_electrodes') or []
         measurements=p.get('measurements') or ds.get('_geophysics_measurements') or ds.get('geophysics_measurements') or []
         if len(electrodes)<4 or len(measurements)<1: raise ValueError('pyGIMLi requires electrodes and measurements')
+        metadata=ds.get('ert_survey_metadata') or {}
+        profile,direction=self._profile_coordinates(
+            electrodes,p.get('electrode_spacing_m') or metadata.get('electrode_spacing_m'))
+        coordinates=np.asarray(electrodes,dtype=float)
+        origin=coordinates[0]
+        top_elevation=float(np.max(coordinates[:,2]))
+
+        def to_projected(points):
+            points=np.asarray(points,dtype=float)
+            return np.column_stack((
+                origin[0]+direction[0]*points[:,0],
+                origin[1]+direction[1]*points[:,0],
+                top_elevation+points[:,1],
+            ))
+
         scheme=pg.DataContainerERT()
-        for electrode in electrodes:
-            if not isinstance(electrode,(list,tuple)) or len(electrode)!=3: raise ValueError('Each electrode must be [x,y,z]')
+        for electrode in profile:
             scheme.createSensor(tuple(float(v) for v in electrode))
         scheme.resize(len(measurements))
         for field in ('a', 'b', 'm', 'n'):
@@ -375,14 +477,24 @@ class PyGIMLiERT(Engine):
                 values.append(index)
             scheme.set(field, values)
 
-        world=mt.createWorld(start=p.get('world_start',[-50,0]),end=p.get('world_end',[50,-50]),layers=p.get('layers',[-1,-5]),worldMarker=True)
+        profile_width=float(np.max(profile[:,0])-np.min(profile[:,0]))
+        padding=max(50.0,profile_width*0.5)
+        depth=max(50.0,profile_width)
+        world_start=p.get('world_start',[float(np.min(profile[:,0])-padding),float(np.max(profile[:,1]))])
+        world_end=p.get('world_end',[float(np.max(profile[:,0])+padding),float(np.min(profile[:,1])-depth)])
+        world=mt.createWorld(start=world_start,end=world_end,layers=p.get('layers',[-1,-5]),worldMarker=True)
         for sensor in scheme.sensorPositions(): world.createNode(sensor)
         mesh=mt.createMesh(world,quality=int(p.get('mesh_quality',34)))
         res=p.get('initial_resistivities',[[1,100],[2,100],[3,60]])
         measured_rhoa=[m.get('rhoa') for m in measurements]
-        if p.get('analysis_type')=='inversion' or all(v is not None for v in measured_rhoa):
+        analysis_type=p.get('analysis_type','forward')
+        if analysis_type not in ('forward','inversion'):
+            raise ValueError('analysis_type lazima iwe forward au inversion')
+        if analysis_type=='inversion':
             if any(v is None for v in measured_rhoa):
                 raise ValueError('Measured-data inversion requires apparent_resistivity_ohm_m/rhoa for every measurement')
+            if any(m.get('quality','good')!='good' for m in measurements):
+                raise ValueError('Measured-data inversion uses only measurement quality=good; review or exclude other records explicitly')
             measured=np.asarray(measured_rhoa,dtype=float)
             if not np.isfinite(measured).all() or np.any(measured<=0):
                 raise ValueError('Measured apparent resistivity values lazima ziwe finite na zaidi ya sifuri')
@@ -404,12 +516,18 @@ class PyGIMLiERT(Engine):
             absrms=float(manager.inv.absrms()) if callable(getattr(manager.inv,'absrms',None)) else None
             result_mesh=manager.paraDomain
             nodes=np.asarray(result_mesh.positions(),dtype=float).tolist()
+            cell_centres=np.asarray(result_mesh.cellCenters(),dtype=float).tolist()
             return {
                 'method':'pygimli_ert_measured_data_inversion','analysis_type':'measured_data_inversion',
                 'inversion_supported':True,'engine':'pygimli','engine_version':'1.6.1',
                 'electrode_count':len(electrodes),'measurement_count':len(measurements),
                 'model_resistivity_ohm_m':model_values.tolist(),
-                'mesh_nodes':nodes,'mesh_cell_count':int(result_mesh.cellCount()),
+                'mesh_nodes':nodes,'mesh_nodes_projected':to_projected(nodes),
+                'mesh_cell_centres':cell_centres,'mesh_cell_centres_projected':to_projected(cell_centres),
+                'mesh_cell_count':int(result_mesh.cellCount()),
+                'electrode_positions':coordinates.tolist(),'electrode_profile_positions':profile.tolist(),
+                'profile_direction_east_north':direction.tolist(),
+                'quadrupoles':[{key:m[key] for key in ('a','b','m','n')} for m in measurements],
                 'chi2':chi2,'relative_rms_percent':relrms,'absolute_rms_ohm_m':absrms,
                 'relative_error':relative_error,'lambda':float(p.get('lambda',20)),
                 'measured_rhoa':measured.tolist(),'crs':ds['crs'],'input_hash':ds['input_hash'],
@@ -424,8 +542,11 @@ class PyGIMLiERT(Engine):
         return {
             'method':'pygimli_ert_forward_simulation_only','analysis_type':'forward_simulation_only','inversion_supported':False,'engine':'pygimli','engine_version':'1.6.1',
             'electrode_count':len(electrodes),'measurement_count':len(measurements),
-            'rhoa':rhoa.tolist(),'crs':ds['crs'],'input_hash':ds['input_hash'],
-            'initial_resistivities':res,'warnings':list(self.warnings),
+            'rhoa':rhoa.tolist(),'electrode_positions':coordinates.tolist(),'electrode_profile_positions':profile.tolist(),
+            'quadrupoles':[{key:m[key] for key in ('a','b','m','n')} for m in measurements],
+            'crs':ds['crs'],'input_hash':ds['input_hash'],
+            'initial_resistivities':res,
+            'warnings':list(self.warnings)+['Synthetic forward simulation only; this output is not measured data or an inversion.'],
         }
 
 class ResourceBlockModel(Engine):

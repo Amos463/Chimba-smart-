@@ -1,4 +1,4 @@
-import html, datetime
+import html, datetime, json
 from .geo import compass
 
 def _svg(rows, w=520, h=360):
@@ -54,6 +54,67 @@ def build_html(user, rows, tr, plane, qa_checks=None, input_hash=None, drill_row
 <h3>Mwelekeo</h3><p>{t}</p><p>{p}</p>{method}{qa_html}{drill_html}{provenance}<h3>Sampuli za uso</h3>
 <table><tr><th>Namba ya sampuli</th><th>Aina</th><th>Kina (m)</th><th>Mwamba</th><th>g/t</th></tr>{tb}</table>
 <p class=n>Ripoti hii ni muhtasari wa data zilizowekwa na mtumiaji. Si makadirio ya rasilimali (si JORC/NI 43-101). Makadirio yanategemea idadi na ubora wa sampuli.</p></html>"""
+
+def build_job_html(user, project, dataset, job):
+    result=json.loads(job.result_json) if job.result_json else {}
+    params=json.loads(job.params_json or "{}")
+    counts=dataset.get("processing_counts",{})
+    project_rows=[
+        ("Project",project.get("project_name") or project.get("project_id")),
+        ("Mine/site",project.get("mine_site_name") or "—"),
+        ("Country/location",", ".join(x for x in (project.get("country"),project.get("location_name")) if x) or "—"),
+        ("CRS",dataset.get("crs") or project.get("projected_crs") or "unknown"),
+        ("Coordinate units",project.get("coordinate_units") or "unknown"),
+        ("Elevation datum",project.get("elevation_datum") or "unknown"),
+        ("Samples",len(dataset.get("samples",[]))),
+        ("Drillholes",sum(1 for row in dataset.get("collars",[]) if row.get("kind")=="hole")),
+        ("Downhole intervals",len(dataset.get("intervals",[]))),
+        ("QA/QC controls",len([row for row in dataset.get("qa_checks",[]) if row.get("source")=="downhole_interval"])),
+        ("Project QA waivers",len(dataset.get("qa_waivers",[]))),
+        ("Blocked downhole assays",counts.get("downhole_assay_interval_blocked_count",0)),
+        ("Waived downhole assays",counts.get("downhole_assay_interval_waived_count",0)),
+    ]
+    project_table="".join(
+        f"<tr><th>{html.escape(str(key))}</th><td>{html.escape(str(value))}</td></tr>"
+        for key,value in project_rows
+    )
+    warnings=list(dict.fromkeys(
+        (json.loads(job.warnings_json or "[]") if job.warnings_json else [])
+        +result.get("warnings",[])
+        +dataset.get("processing_warnings",[])
+    ))
+    warning_list="".join(f"<li>{html.escape(str(warning))}</li>" for warning in warnings) or "<li>None recorded.</li>"
+    diagnostics={
+        key:result.get(key) for key in
+        ("cross_validation","fitted_variogram_parameters","chi2","relative_rms_percent",
+         "absolute_rms_ohm_m","downhole_assay_qa","quality","assumptions")
+        if result.get(key) is not None
+    }
+    categories=[
+        "Measured: raw field and laboratory records remain in the project database.",
+        "Derived: coordinate projections, desurveyed positions and composites are calculated values.",
+        "Model estimates: the persisted job result is an exploratory estimate, not a measured value.",
+        "Synthetic demonstration: not asserted unless explicitly identified by the job parameters.",
+    ]
+    category_list="".join(f"<li>{html.escape(text)}</li>" for text in categories)
+    return f"""<html lang=en><meta charset=utf-8><style>body{{font-family:sans-serif;margin:30px}}table{{border-collapse:collapse;width:100%}}td,th{{border:1px solid #bbb;padding:5px;font-size:12px;text-align:left}}h1{{color:#0f4c47}}.n{{color:#666;font-size:11px}}pre{{white-space:pre-wrap;overflow-wrap:anywhere}}</style>
+<h1>Scientific engine job report</h1>
+<p>Generated for {html.escape(user)} on {datetime.date.today().isoformat()}</p>
+<h2>Project and survey metadata</h2><table>{project_table}</table>
+<h2>Execution provenance</h2><table>
+<tr><th>Job</th><td>{html.escape(str(job.id))}</td></tr>
+<tr><th>Engine</th><td>{html.escape(str(job.engine))}</td></tr>
+<tr><th>Engine version</th><td>{html.escape(str(job.engine_version or "unknown"))}</td></tr>
+<tr><th>Input hash</th><td>{html.escape(str(job.input_hash or "unknown"))}</td></tr>
+<tr><th>Execution status</th><td>{html.escape(str(job.status))}</td></tr>
+<tr><th>Review status</th><td>{html.escape(str(job.review_state))}</td></tr>
+</table>
+<h2>Parameters</h2><pre>{html.escape(json.dumps(params,sort_keys=True,indent=2,default=str))}</pre>
+<h2>Diagnostics and QA/QC</h2><pre>{html.escape(json.dumps(diagnostics,sort_keys=True,indent=2,default=str))}</pre>
+<h2>Data categories</h2><ul>{category_list}</ul>
+<h2>Warnings and limitations</h2><ul>{warning_list}</ul>
+<p class=n>Exploratory output only; it is not a Mineral Resource or Reserve statement and has not been independently validated unless stated by separate evidence.</p>
+</html>"""
 
 def to_pdf(doc):
     try:
