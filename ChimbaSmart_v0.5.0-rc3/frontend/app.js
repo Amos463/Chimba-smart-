@@ -88,9 +88,20 @@ $("#saveStructure")?.addEventListener("click",async()=>{
   const strike=$("#structureStrike").value, dip=$("#structureDip").value, dipDirection=$("#structureDipDirection").value;
   if(!structurePos){$("#geologyMessage").textContent="Chukua GPS ya kipimo cha jiolojia kwanza.";return}
   if((strike===""&&dip!=="")||(strike!==""&&dip==="")){$("#geologyMessage").textContent="Weka strike na dip pamoja.";return}
+  if(strike!==""&&(+strike<0||+strike>360||+dip<0||+dip>90)){$("#geologyMessage").textContent="Strike iwe 0–360° na dip iwe 0–90°.";return}
+  if(dipDirection!==""&&(+dipDirection<0||+dipDirection>360)){$("#geologyMessage").textContent="Dip direction iwe 0–360°.";return}
+  if(strike!==""&&dipDirection!==""){
+    const expected=(+strike+90)%360;
+    const difference=Math.abs((((+dipDirection-expected+180)%360)-180));
+    if(difference>5){$("#geologyMessage").textContent="Dip direction haikubaliani na Right-Hand-Rule: expected strike + 90°.";return}
+  }
   const payload={kind:$("#structureKind").value,lat:structurePos.latitude,lon:structurePos.longitude,
     elevation_m:structurePos.altitude,strike_deg:strike===""?null:+strike,dip_deg:dip===""?null:+dip,
-    dip_direction_deg:dipDirection===""?null:+dipDirection,confidence:'unknown',provenance:'field_entry'};
+    dip_direction_deg:dipDirection===""?null:+dipDirection,
+    confidence:$("#structureConfidence").value,domain:$("#structureDomain").value.trim().toUpperCase()||null,
+    provenance:"field_entry",measurement_note:$("#structureNote").value.trim()||null,
+    gps_accuracy_m:structurePos.accuracy,measurement_at_utc:now(),
+    measurement_method:$("#structureMethod").value};
   await put('queue',{key:crypto.randomUUID(),record:R('structure',payload),owner:S.user});
   structurePos=null;
   $("#geologyMessage").textContent="Kipimo cha jiolojia kimehifadhiwa.";

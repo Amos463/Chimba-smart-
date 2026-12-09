@@ -212,6 +212,9 @@ class GeologicalStructure(Base):
     domain:Mapped[str|None]=S(200,nullable=True)
     provenance:Mapped[str|None]=S(200,nullable=True)
     measurement_note:Mapped[str|None]=mapped_column(Text,nullable=True)
+    gps_accuracy_m:Mapped[float|None]=mapped_column(Float,nullable=True)
+    measurement_at_utc:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    measurement_method:Mapped[str|None]=S(80,nullable=True)
 
 
 class GeophysicalSurvey(Base):

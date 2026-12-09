@@ -13,7 +13,7 @@ SPECS = {
     "assay": (IntervalIn, {"hole_id", "from_m", "to_m", "value_num"}, {"hole_id", "from_m", "to_m", "value_num", "unit"}),
     "lithology": (IntervalIn, {"hole_id", "from_m", "to_m", "lithology"}, {"hole_id", "from_m", "to_m", "lithology"}),
     "density": (DensityMeasurementIn, {"density_t_m3", "method"}, {"density_t_m3","specific_gravity","method","domain","quality","sample_id","hole_id","lat","lon","depth_m","provenance"}),
-    "structure": (GeologicalStructureIn, {"kind", "lat", "lon"}, {"kind","lat","lon","elevation_m","strike_deg","dip_deg","dip_direction_deg","confidence","domain","provenance","measurement_note"}),
+    "structure": (GeologicalStructureIn, {"kind", "lat", "lon"}, {"kind","lat","lon","elevation_m","strike_deg","dip_deg","dip_direction_deg","confidence","domain","provenance","measurement_note","gps_accuracy_m","measurement_at_utc","measurement_method"}),
     "ert_survey": (GeophysicalSurveyIn, {"survey_id"}, {"survey_id","method","array_type","electrode_spacing_m","lat","lon","datum","field_metadata"}),
     "ert_electrode": (ERTElectrodeIn, {"survey_id","electrode_index","easting","northing"}, {"survey_id","electrode_index","electrode_id","easting","northing","elevation_m","quality"}),
     "ert_measurement": (ERTMeasurementIn, {"survey_id"}, {"survey_id","sequence","a_index","b_index","m_index","n_index","electrode_a","electrode_b","electrode_m","electrode_n","current_a","voltage_v","apparent_resistivity_ohm_m","quality"}),
