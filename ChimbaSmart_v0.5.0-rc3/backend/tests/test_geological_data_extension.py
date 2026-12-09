@@ -19,6 +19,8 @@ def test_project_and_geological_extension_records_sync(ctx, client):
             'kind': 'fault', 'lat': -3.1, 'lon': 32.2,
             'strike_deg': 10.0, 'dip_deg': 45.0, 'dip_direction_deg': 100.0,
             'confidence': 'high', 'domain': 'ORE', 'provenance': 'field-map',
+            'gps_accuracy_m': 4.5, 'measurement_at_utc': '2026-11-23T10:00:00Z',
+            'measurement_method': 'phone_compass',
         }),
         rec(p, 'ert_survey', {
             'survey_id': 'ERT-1', 'method': 'ERT', 'array_type': 'Wenner',
@@ -53,9 +55,43 @@ def test_project_and_geological_extension_records_sync(ctx, client):
         db.close()
     assert ds['densities'][0]['density_t_m3'] == 2.65
     assert ds['structures'][0]['kind'] == 'fault'
+    assert ds['structures'][0]['gps_accuracy_m'] == 4.5
+    assert ds['structures'][0]['measurement_method'] == 'phone_compass'
     assert ds['geophysical_surveys'][0]['survey_id'] == 'ERT-1'
     assert ds['ert_electrodes'][0]['easting'] == 100.0
     assert ds['ert_measurements'][0]['apparent_resistivity_ohm_m'] == 42.0
+
+
+def test_geological_structure_is_traceably_added_to_engine_orientations(ctx, client):
+    h, p = ctx
+    structure = rec(p, 'structure', {
+        'kind': 'foliation', 'lat': -3.101, 'lon': 32.201,
+        'elevation_m': 510.0, 'strike_deg': 45.0, 'dip_deg': 60.0,
+        'dip_direction_deg': 135.0, 'confidence': 'high',
+        'domain': 'ORE', 'provenance': 'field_compass',
+        'measurement_note': 'Traceability regression fixture',
+    })
+    assert [row['status'] for row in client.post(
+        '/sync/push', json={'records': [structure]}, headers=h,
+    ).json()['accepted']] == ['accepted']
+
+    from app.db import SessionLocal
+    from app.models import Project
+    from app.dataset import build
+    db = SessionLocal()
+    try:
+        ds = build(db, db.get(Project, p))
+    finally:
+        db.close()
+
+    preserved = next(row for row in ds['structures'] if row['record_uuid'] == structure['record_uuid'])
+    transformed = next(row for row in ds['orientations'] if row.get('source_record_uuid') == structure['record_uuid'])
+    assert preserved['kind'] == 'foliation'
+    assert preserved['measurement_note'] == 'Traceability regression fixture'
+    assert transformed['kind'] == 'geological_structure'
+    assert transformed['source_kind'] == 'structure'
+    assert transformed['strike_deg'] == 45.0
+    assert transformed['dip_deg'] == 60.0
 
 
 def test_project_metadata_is_persisted(ctx, client):

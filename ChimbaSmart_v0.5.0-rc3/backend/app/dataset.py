@@ -206,12 +206,29 @@ def build(db,project):
   'id':w.id,'batch_id':w.batch_id,'reason':w.reason,'created_by_username':w.created_by_username,
   'created_at':w.created_at,
  } for w in active_waivers]
+ orientation_rows=[{**_d(o),'record_uuid':o.record_uuid,'e':xy(o.lat,o.lon)[0],'n':xy(o.lat,o.lon)[1]} for o in O]
+ structure_rows=[{
+  **_d(structure),'record_uuid':structure.record_uuid,
+  'e':xy(structure.lat,structure.lon)[0],'n':xy(structure.lat,structure.lon)[1],
+ } for structure in GS]
+ engine_orientation_rows=list(orientation_rows)
+ for structure in structure_rows:
+  if structure.get('strike_deg') is not None and structure.get('dip_deg') is not None:
+   engine_orientation_rows.append({
+    'lat':structure['lat'],'lon':structure['lon'],'e':structure['e'],'n':structure['n'],
+    'strike_deg':structure['strike_deg'],'dip_deg':structure['dip_deg'],
+    'kind':'geological_structure','record_uuid':structure['record_uuid'],
+    'source_record_uuid':structure['record_uuid'],'source_kind':'structure',
+    'structure_kind':structure['kind'],'confidence':structure.get('confidence'),
+    'domain':structure.get('domain'),'provenance':structure.get('provenance'),
+    'measurement_note':structure.get('measurement_note'),
+   })
  raw={
   'crs':epsg,'collars':collars,'surveys':[_d(s) for s in S],'intervals':interval_rows,
-  'orientations':[{**_d(o),'e':xy(o.lat,o.lon)[0],'n':xy(o.lat,o.lon)[1]} for o in O],'samples':samples,'assays':[_d(a) for a in A],
+  'orientations':engine_orientation_rows,'samples':samples,'assays':[_d(a) for a in A],
   'qa_checks':qa_checks,'qa_waivers':waiver_rows,
   'densities':[_d(density) for density in D],
-  'structures':[_d(structure) for structure in GS],
+  'structures':structure_rows,
   'geophysical_surveys':[{**_d(survey),'field_metadata':json.loads(survey.field_metadata_json) if survey.field_metadata_json else None} for survey in GE],
   'ert_electrodes':[_d(electrode) for electrode in EE],
   'ert_measurements':[_d(measurement) for measurement in EM],

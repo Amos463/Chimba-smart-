@@ -28,3 +28,9 @@ ChimbaSmart_v0.5.0-rc3/mobile/capacitor/release-artifacts/
 
 # Local release verification environment
 .venv-release/
+
+/artifacts/demo/
+
+/.chimbasmart-demo-runner/
+
+/.venv-demo/

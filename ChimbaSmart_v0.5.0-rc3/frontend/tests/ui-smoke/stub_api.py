@@ -106,9 +106,17 @@ def new_job():
     b = request.get_json(); jid = uuid.uuid4().hex; eng = b['engine']
     base = {'id': jid, 'engine': eng, 'status': 'done', 'params': b['params'], 'input_hash': 'h', 'warnings': ['Onyo la majaribio']}
     if eng == 'pygimli': base['result'] = {'rhoa': [101.5, 98.2], 'electrode_count': len(b['params']['electrodes']), 'measurement_count': len(b['params']['measurements'])}
-    elif eng == 'idw': base['result'] = {'method': 'IDW', 'values': [[1.0, None, 3.0], [None, 2.0, None], [4.0, None, 5.0]], 'masked_cells': 4}
+    elif eng == 'idw': base['result'] = {'method': 'IDW', 'power': 2, 'crs': 'EPSG:32736',
+                 'x': [0, 5, 10], 'y': [0, 5, 10],
+                 'values': [[1.0, None, 3.0], [None, 2.0, None], [4.0, None, 5.0]],
+                 'sample_count': 3, 'sample_points': [{'sample_id': 'A', 'e': 0, 'n': 0, 'grade_gpt': 1.0}],
+                 'masked_cells': 4}
     elif eng in ('gempy', 'loopstructural'):
         base['result'] = {'surface_meshes': [{'vertices': [[0, 0, 0], [10, 0, 0], [0, 10, 0], [10, 10, 5]], 'triangles': [[0, 1, 2], [1, 2, 3]]}], 'surface_names': ['S1'], 'crs': 'EPSG:32736'}
+        if eng == 'loopstructural':
+            base['result'].update({'values': [[[1.0, 2.0], [3.0, 4.0]], [[5.0, 6.0], [7.0, None]]],
+                                   'x': [0, 10], 'y': [0, 10], 'z': [0, 5], 'grid_size': 2,
+                                   'finite_value_count': 7, 'no_data_value_count': 1})
     else:
         base['result'] = {'estimation_method': 'idw', 'domain': 'ORE', 'composite_count': 12, 'block_count_estimated': 2, 'block_count_unestimated': 1,
                    'above_cutoff': {'tonnes': 1234.5, 'contained_gold_kg': 3.2, 'average_grade_gpt': 2.6}, 'dip_convention': b['params'].get('dip_convention'), 'crs': 'EPSG:32736',

@@ -8,6 +8,7 @@ from fastapi.security import HTTPBearer,HTTPAuthorizationCredentials
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse,JSONResponse
 from sqlalchemy.orm import Session
+from sqlalchemy import update
 import jwt
 from . import config,dataset,typed,report
 from .engines import ENGINES,DISCLAIMER,quick
@@ -814,7 +815,17 @@ def engines(user:User=Depends(current_user)):
 def run_job(job_id):
     db=SessionLocal(); j=db.get(Job,job_id)
     try:
-        j.status='running'; j.started_at=utcnow(); db.commit()
+        if j is None:
+            db.close()
+            return {'job_id':job_id,'status':'missing'}
+        claimed=db.execute(update(Job).where(Job.id==job_id,Job.status=='queued').values(status='running',started_at=utcnow()))
+        db.commit()
+        if claimed.rowcount!=1:
+            j=db.get(Job,job_id)
+            final_status=j.status if j else 'missing'
+            db.close()
+            return {'job_id':job_id,'status':final_status}
+        j=db.get(Job,job_id)
         e=ENGINES[j.engine]; ds=dataset.build(db,db.get(Project,j.project_id)); params=json.loads(j.params_json); ds['_sample_type']=params.get('sample_type')
         if j.engine=='gempy':
             if params.get('derive_from_drillholes'):
@@ -887,9 +898,18 @@ def run_job(job_id):
                 if all(r.get(k) is not None for k in ('a','b','m','n'))
             ]
         j.input_hash=ds['input_hash']; j.engine_version=e.version
+        j.input_snapshot_json=json.dumps(ds,ensure_ascii=False,sort_keys=True,default=str,allow_nan=False)
+        j.params_json=canon(params)
         warnings=list(dict.fromkeys([DISCLAIMER]+e.warnings+ds.get('processing_warnings',[])))
         j.warnings_json=json.dumps(warnings)
         errs=e.validate(ds)+([] if e.adapter_ready else ['Adapter ya engine hii bado haijaandikwa'])+([] if e.library_installed else [f'Maktaba {e.requires} haijasakinishwa'])
+        j.validation_report_json=json.dumps({
+            'valid':not errs,'engine':j.engine,'engine_version':e.version,
+            'adapter_ready':e.adapter_ready,'library_installed':e.library_installed,
+            'errors':errs,'input_hash':ds['input_hash'],
+            'processing_counts':ds.get('processing_counts',{}),
+            'warnings':ds.get('processing_warnings',[]),
+        },ensure_ascii=False,default=str)
         if errs: j.status='rejected'; j.error='; '.join(errs)
         else:
             if j.engine=='pygimli' and params.get('analysis_type')=='inversion':
@@ -916,11 +936,19 @@ def run_job(job_id):
                 if not isinstance(result_warnings,list):
                     result_warnings=[str(result_warnings)]
                 result['warnings']=list(dict.fromkeys(result_warnings+warnings))
-            j.result_json=json.dumps(result,default=str); j.status='done'
+            j.result_json=json.dumps(result,default=str,allow_nan=False); j.status='done'
     except Exception as ex:
         db.rollback(); j=db.get(Job,job_id)
         if j is None: db.close(); return {'job_id':job_id,'status':'missing'}
+        if j.status=='cancelled':
+            db.close()
+            return {'job_id':job_id,'status':'cancelled'}
         j.status='failed'; j.error=str(ex)[:500]
+        j.validation_report_json=json.dumps({
+            'valid':False,'stage':'dataset_preparation_or_execution',
+            'engine':j.engine,'engine_version':j.engine_version,
+            'input_hash':j.input_hash,'error':j.error,
+        },ensure_ascii=False)
     j.finished_at=utcnow(); db.commit()
     final_status=j.status
     db.close()
@@ -1025,11 +1053,74 @@ def expire_stale_job(db,j):
 def get_job(jid:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
     j=db.get(Job,jid)
     if not j: raise HTTPException(404,'Kazi haipo')
-    need_member(db,user,j.project_id)
+    project=need_member(db,user,j.project_id)
     expire_stale_job(db,j)
-    return {'id':j.id,'engine':j.engine,'engine_version':j.engine_version,'status':j.status,'input_hash':j.input_hash,'params':json.loads(j.params_json),
+    raw_status=j.status
+    status={'done':'succeeded','rejected':'failed','failed':'failed','running':'running','queued':'queued','cancelled':'cancelled'}.get(raw_status,raw_status)
+    result=json.loads(j.result_json) if j.result_json else None
+    execution_ms=None
+    if j.started_at and j.finished_at:
+        execution_ms=int(max(0,(utc_aware(j.finished_at)-utc_aware(j.started_at)).total_seconds()*1000))
+    validation_report=json.loads(j.validation_report_json) if j.validation_report_json else {
+        'valid':False if status in ('failed','cancelled') else None,
+        'error':j.error,'input_hash':j.input_hash,
+    }
+    output_metadata={
+        'available':isinstance(result,dict),
+        'result_keys':sorted(result.keys()) if isinstance(result,dict) else [],
+        'result_reference':f'/jobs/{j.id}/result.json' if result is not None else None,
+    }
+    input_reference=f'/jobs/{j.id}/input.json' if j.input_snapshot_json else None
+    return {'id':j.id,'engine':j.engine,'engine_version':j.engine_version,'status':status,'raw_status':raw_status,
+        'project_context':{'project_id':j.project_id,'project_name':project.name,'mine_site_name':project.mine_site_name,'projected_crs':project.projected_crs,'elevation_datum':project.elevation_datum},
+        'input_hash':j.input_hash,'input_dataset_reference':input_reference,'params':json.loads(j.params_json),
+        'validation_report':validation_report,'execution_ms':execution_ms,'output_metadata':output_metadata,
+        'result_reference':output_metadata['result_reference'],'reproducibility':{'engine':j.engine,'engine_version':j.engine_version,'input_hash':j.input_hash,'params':json.loads(j.params_json)},
         'result':json.loads(j.result_json) if j.result_json else None,'warnings':json.loads(j.warnings_json or '[]'),'error':j.error,'review_state':j.review_state,
         'created_at':j.created_at,'started_at':j.started_at,'finished_at':j.finished_at}
+
+@app.get('/jobs/{jid}/input.json')
+def get_job_input_json(jid:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    j=db.get(Job,jid)
+    if not j: raise HTTPException(404,'Kazi haipo')
+    need_member(db,user,j.project_id)
+    if not j.input_snapshot_json:
+        raise HTTPException(409,'Snapshot ya dataset haijahifadhiwa kwa kazi hii.')
+    return Response(content=j.input_snapshot_json,media_type='application/json',
+                    headers={'Content-Disposition':f'attachment; filename=chimbasmart-job-{j.id}-input.json'})
+
+@app.post('/jobs/{jid}/cancel')
+def cancel_job(jid:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    j=db.get(Job,jid)
+    if not j: raise HTTPException(404,'Kazi haipo')
+    require_permission(db,user,j.project_id,'process')
+    if j.status=='cancelled':
+        return {'id':j.id,'status':'cancelled','cancelled':True}
+    if j.status!='queued':
+        raise HTTPException(409,'Kazi inaweza kughairiwa ikiwa bado iko kwenye foleni pekee.')
+    changed=db.execute(update(Job).where(Job.id==jid,Job.status=='queued').values(
+        status='cancelled',finished_at=utcnow(),error='Kazi ilighairishwa na mtumiaji.'))
+    if changed.rowcount!=1:
+        db.rollback()
+        raise HTTPException(409,'Kazi imeanza au hali yake imebadilika; haiwezi kughairiwa sasa.')
+    db.commit()
+    audit(db,None,'job.cancelled',actor_id=user.id,project_id=j.project_id,
+          resource_type='job',resource_id=j.id,outcome='cancelled')
+    db.commit()
+    return {'id':j.id,'status':'cancelled','cancelled':True}
+
+@app.get('/jobs/{jid}/result.json')
+def get_job_result_json(jid:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
+    j=db.get(Job,jid)
+    if not j: raise HTTPException(404,'Kazi haipo')
+    need_member(db,user,j.project_id)
+    expire_stale_job(db,j)
+    if j.status!='done' or not j.result_json:
+        raise HTTPException(409,'Matokeo hayajakamilika au hayahifadhiwa.')
+    payload=json.loads(j.result_json)
+    return Response(content=json.dumps(payload,ensure_ascii=False,sort_keys=True,default=str),
+                    media_type='application/json',
+                    headers={'Content-Disposition':f'attachment; filename=chimbasmart-job-{j.id}.json'})
 @app.get('/jobs/{jid}/report.pdf')
 def job_report_pdf(jid:str,user:User=Depends(current_user),db:Session=Depends(get_db)):
     job=db.get(Job,jid)
@@ -1051,7 +1142,9 @@ def list_jobs(pid:str,limit:int=20,user:User=Depends(current_user),db:Session=De
     need_member(db,user,pid)
     rows=db.query(Job).filter_by(project_id=pid).order_by(Job.created_at.desc()).limit(limit).all()
     for j in rows: expire_stale_job(db,j)
-    return [{'id':j.id,'engine':j.engine,'status':j.status,'input_hash':j.input_hash,'error':j.error,
+    return [{'id':j.id,'engine':j.engine,
+             'status':{'done':'succeeded','rejected':'failed'}.get(j.status,j.status),
+             'raw_status':j.status,'input_hash':j.input_hash,'error':j.error,
              'created_at':j.created_at,'finished_at':j.finished_at,'review_state':j.review_state} for j in rows]
 _F=os.getenv('FRONTEND_DIR') or next((p for p in (os.path.join(os.path.dirname(__file__),'..','..','frontend'),'frontend') if os.path.isdir(p)),None)
 if _F: app.mount('/',StaticFiles(directory=_F,html=True))

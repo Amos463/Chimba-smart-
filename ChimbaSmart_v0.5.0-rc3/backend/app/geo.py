@@ -58,8 +58,11 @@ def trend(en,grades):
     if en.shape!=(n,2) or not np.isfinite(en).all() or not np.isfinite(g).all() or (g<0).any():
         return {'ok':False,'n':n,'msg':'Data za trend si sahihi'}
     z=np.log1p(g)
-    A=np.c_[np.ones(n),en[:,0]-en[:,0].mean(),en[:,1]-en[:,1].mean()]
-    if len({(float(x),float(y)) for x,y in en})<n or np.linalg.matrix_rank(A)<3:
+    coordinate_scale=np.maximum(np.ptp(en,axis=0),1.0)
+    centred=(en-en.mean(axis=0))/coordinate_scale
+    A=np.c_[np.ones(n),centred]
+    singular_values=np.linalg.svd(A,compute_uv=False)
+    if len({(float(x),float(y)) for x,y in en})<n or np.linalg.matrix_rank(A)<3 or singular_values[-1]<=singular_values[0]*1e-4:
         return {'ok':False,'n':n,'msg':'Trend inahitaji pointi za eneo zisizojirudia na angalau maeneo 3 yasiyokuwa mstari mmoja'}
     triples=list(itertools.combinations(range(n),3)) if n<=12 else []
     if not triples:
@@ -89,12 +92,28 @@ def trend(en,grades):
         nc=np.linalg.lstsq(aw,zw,rcond=None)[0]
         if np.linalg.norm(nc-c)<1e-10: c=nc; w=nw; break
         c,w=nc,nw
-    if np.hypot(c[1],c[2])<1e-12: return {'ok':False,'n':n,'msg':'Hakuna mwelekeo dhahiri'}
+    east_slope,north_slope=c[1]/coordinate_scale[0],c[2]/coordinate_scale[1]
+    if np.hypot(east_slope,north_slope)<1e-12: return {'ok':False,'n':n,'msg':'Hakuna mwelekeo dhahiri'}
     residual=zi-Ai@c; ss=((zi-zi.mean())**2).sum()
     r2=float(1-(residual**2).sum()/max(ss,1e-12))
-    bearing=float(np.degrees(np.arctan2(c[1],c[2]))%360)
+    bearing=float(np.degrees(np.arctan2(east_slope,north_slope))%360)
     conf='chini' if int(inliers.sum())<8 or r2<.2 else 'wastani' if int(inliers.sum())<15 or r2<.5 else 'juu'
+    predicted_log=A@c
+    east=np.linspace(float(en[:,0].min()),float(en[:,0].max()),25)
+    north=np.linspace(float(en[:,1].min()),float(en[:,1].max()),25)
+    grid_e,grid_n=np.meshgrid(east,north)
+    grid_design=np.c_[np.ones(grid_e.size),(grid_e.ravel()-en[:,0].mean())/coordinate_scale[0],
+                      (grid_n.ravel()-en[:,1].mean())/coordinate_scale[1]]
+    grid_log=np.r_[predicted_log,grid_design@c]
+    if not np.isfinite(grid_log).all() or float(grid_log.max())>=np.log(np.finfo(float).max):
+        return {'ok':False,'n':n,'msg':'Trend ya eneo hili haizalishi uso wenye thamani za grade zinazowakilishwa; kagua usambazaji na assay.'}
+    predicted=np.expm1(predicted_log)
+    residual=g-predicted
+    trend_surface=np.expm1(grid_design@c).reshape((len(north),len(east)))
     return {'ok':True,'n':n,'n_used':int(inliers.sum()),'bearing':bearing,'r2':r2,'confidence':conf,
+            'model_parameters':{'intercept_log1p':float(c[0]),'east_slope_log1p_per_m':float(east_slope),'north_slope_log1p_per_m':float(north_slope)},
+            'predicted_values':predicted.tolist(),'residuals':residual.tolist(),'inlier_mask':inliers.tolist(),
+            'trend_surface':{'x':east.tolist(),'y':north.tolist(),'values':trend_surface.tolist()},
             'method':'RANSAC + Huber IRLS on log1p(g/t)','outliers_excluded':int(n-inliers.sum()),
             'msg':'Trend ya uchunguzi; si uthibitisho wa mwendelezo wa mwili wa madini.'}
 def compass(b): return ['Kaskazini','Kaskazini-Mashariki','Mashariki','Kusini-Mashariki','Kusini','Kusini-Magharibi','Magharibi','Kaskazini-Magharibi'][int((b+22.5)//45)%8]

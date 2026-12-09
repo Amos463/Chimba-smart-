@@ -1,6 +1,7 @@
 """Typed geological records and server-side QA validation."""
 import json
 from typing import Any, Literal
+from datetime import datetime
 from pydantic import BaseModel,ConfigDict,Field,ValidationError,model_validator
 from sqlalchemy import and_
 from .models import (Collar,Survey,Interval,Orientation,Sample,Assay,DensityMeasurement,
@@ -92,6 +93,9 @@ class GeologicalStructureIn(StrictFiniteModel):
     domain:str|None=Field(None,max_length=200)
     provenance:str|None=Field(None,max_length=200)
     measurement_note:str|None=Field(None,max_length=2000)
+    gps_accuracy_m:float|None=Field(None,ge=0)
+    measurement_at_utc:datetime|None=None
+    measurement_method:str|None=Field(None,max_length=80)
     @model_validator(mode='after')
     def orientation_fields(self):
         if (self.strike_deg is None) != (self.dip_deg is None):
@@ -177,7 +181,8 @@ def project(db,item):
       elevation_m=d.elevation_m,strike_deg=d.strike_deg,dip_deg=d.dip_deg,
       dip_direction_deg=d.dip_direction_deg,confidence=d.confidence,
       domain=d.domain.strip().upper() if d.domain else None,provenance=d.provenance,
-      measurement_note=d.measurement_note)); db.flush(); return None
+      measurement_note=d.measurement_note,gps_accuracy_m=d.gps_accuracy_m,
+      measurement_at_utc=d.measurement_at_utc,measurement_method=d.measurement_method)); db.flush(); return None
  if item.record_type=='ert_survey':
   sid=d.survey_id.strip().upper()
   if db.query(GeophysicalSurvey).filter_by(project_id=pid,survey_id=sid).first():
@@ -274,7 +279,7 @@ _COPY={
              'below_detection','certified_value','tolerance_pct','duplicate_of_interval_uuid'),
  'orientation':('lat','lon','strike_deg','dip_deg','kind'),
  'density':('sample_id','hole_id','lat','lon','depth_m','density_t_m3','specific_gravity','method','domain','quality','provenance'),
- 'structure':('kind','lat','lon','elevation_m','strike_deg','dip_deg','dip_direction_deg','confidence','domain','provenance','measurement_note'),
+ 'structure':('kind','lat','lon','elevation_m','strike_deg','dip_deg','dip_direction_deg','confidence','domain','provenance','measurement_note','gps_accuracy_m','measurement_at_utc','measurement_method'),
  'ert_survey':('survey_id','method','array_type','electrode_spacing_m','lat','lon','datum','field_metadata_json'),
  'ert_electrode':('survey_id','electrode_index','electrode_id','easting','northing','elevation_m','quality'),
  'ert_measurement':('survey_id','sequence','a_index','b_index','m_index','n_index','electrode_a','electrode_b','electrode_m','electrode_n','current_a','voltage_v','apparent_resistivity_ohm_m','quality'),

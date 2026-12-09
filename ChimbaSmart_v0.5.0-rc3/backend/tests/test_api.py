@@ -59,9 +59,19 @@ def test_analysis(ctx,client):
 def test_jobs(ctx,client):
     h,p=ctx; _fill(client,h,p)
     j=client.post('/jobs',json={'project_id':p,'engine':'trend2d'},headers=h).json()
-    r=client.get('/jobs/'+j['id'],headers=h).json(); assert r['status']=='done' and r['input_hash'] and r['result']['trend']['ok']
+    r=client.get('/jobs/'+j['id'],headers=h).json()
+    assert r['status']=='succeeded' and r['input_hash'] and r['result']['trend']['ok']
+    assert r['validation_report']['valid'] is True and r['execution_ms'] is not None
+    assert r['input_dataset_reference']==f"/jobs/{j['id']}/input.json"
+    snapshot=client.get(r['input_dataset_reference'],headers=h)
+    assert snapshot.status_code==200 and snapshot.json()['input_hash']==r['input_hash']
+    result=client.get(r['result_reference'],headers=h)
+    assert result.status_code==200 and result.json()==r['result']
+    listed=client.get(f'/projects/{p}/jobs',headers=h).json()
+    assert next(item for item in listed if item['id']==j['id'])['status']=='succeeded'
     g=client.post('/jobs',json={'project_id':p,'engine':'gempy'},headers=h).json()
-    assert client.get('/jobs/'+g['id'],headers=h).json()['status']=='rejected'      # adapter bado
+    failed=client.get('/jobs/'+g['id'],headers=h).json()
+    assert failed['status']=='failed' and failed['validation_report']['valid'] is False
     assert client.post('/jobs',json={'project_id':p,'engine':'nope'},headers=h).status_code==400
 
 
@@ -287,7 +297,7 @@ def test_real_project_records_feed_qaqc_filtered_block_model_and_report(ctx,clie
     job=client.get(f"/jobs/{created.json()['id']}",headers=h)
     assert job.status_code==200
     result=job.json()
-    assert result['status']=='done',result.get('error')
+    assert result['status']=='succeeded',result.get('error')
     assert result['engine_version']
     assert result['input_hash']==result['result']['input_hash']
     assert result['result']['composite_count']==50
@@ -408,10 +418,11 @@ def test_sample_list_and_qa_waivers_are_project_isolated(ctx,client):
 def test_qaqc_is_scoped_to_batch_and_warnings_reach_jobs(ctx,client):
     h,p=ctx
     records=[]
+    offsets=[(0,0),(.001,0),(0,.001),(.001,.001)]
     for i in range(4):
         sample_id=f'GOOD-{i}'
         records.extend([
-            rec(p,'sample',{'sample_id':sample_id,'sample_type':'rock_chip','lat':-3.0+i*.001,'lon':32.1+i*.001}),
+            rec(p,'sample',{'sample_id':sample_id,'sample_type':'rock_chip','lat':-3.0+offsets[i][0],'lon':32.1+offsets[i][1]}),
             rec(p,'assay',{'sample_id':sample_id,'value_num':float(i+1),'unit':'g/t','batch_id':'GOOD'}),
         ])
     records.extend([
@@ -426,7 +437,7 @@ def test_qaqc_is_scoped_to_batch_and_warnings_reach_jobs(ctx,client):
     assert grades['GOOD-0']==1.0 and grades['BAD-1'] is None
     job=client.post('/jobs',json={'project_id':p,'engine':'trend2d','params':{'sample_type':'rock_chip'}},headers=h).json()
     result=client.get(f"/jobs/{job['id']}",headers=h).json()
-    assert result['status']=='done'
+    assert result['status']=='succeeded'
     assert result['result']['processing_counts']['qa_blocked_sample_count']>0
     assert any('QA/QC imezuia' in warning for warning in result['warnings'])
 
@@ -435,10 +446,11 @@ def test_qa_waiver_creation_revocation_and_hash_provenance(ctx,client):
     from app.models import QAWaiver
     h,p=ctx
     records=[]
+    offsets=[(0,0),(.001,0),(0,.001),(.001,.001)]
     for i in range(4):
         sample_id=f'WAIVE-{i}'
         records.extend([
-            rec(p,'sample',{'sample_id':sample_id,'sample_type':'soil','lat':-3.0+i*.001,'lon':32.1+i*.001}),
+            rec(p,'sample',{'sample_id':sample_id,'sample_type':'soil','lat':-3.0+offsets[i][0],'lon':32.1+offsets[i][1]}),
             rec(p,'assay',{'sample_id':sample_id,'value_num':float(i+1),'unit':'g/t','batch_id':'B-1'}),
         ])
     records.extend([

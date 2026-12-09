@@ -1,3 +1,4 @@
+import json
 import pytest
 from app.engines import ENGINES
 
@@ -51,6 +52,9 @@ def test_loopstructural_adapter_runs_claudius_synthetic():
     result=engine.run(ds,{"constraints":constraints,"extent":[bb[0].tolist(),bb[1].tolist()],"grid_size":5,"nelements":500})
     assert result["finite_value_count"]>0
     assert len(result["values"])==5
+    assert len(result["x"])==len(result["y"])==len(result["z"])==5
+    assert result["no_data_value_count"]==len(result["values"])*5*5-result["finite_value_count"]
+    json.dumps(result,allow_nan=False)
 
 def test_loopstructural_extracts_geological_contact_isosurface():
     pytest.importorskip("LoopStructural")
