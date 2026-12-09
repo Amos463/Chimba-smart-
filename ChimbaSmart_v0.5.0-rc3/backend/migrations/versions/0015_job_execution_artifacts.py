@@ -3,7 +3,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision = '0015_job_execution_artifacts'
-down_revision = '0014_structure_measurement_provenance'
+down_revision = '0014_struct_measure_prov'
 branch_labels = None
 depends_on = None
 

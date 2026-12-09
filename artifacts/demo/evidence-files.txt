@@ -1,2 +1,0 @@
-/workspaces/Chimba-smart-/artifacts/demo/playwright-results/engine-ui-primary-PWA-exec-e93a9-ough-persisted-backend-jobs/test-finished-1.png
-/workspaces/Chimba-smart-/artifacts/demo/playwright-results/engine-ui-primary-PWA-exec-e93a9-ough-persisted-backend-jobs/video.webm
