@@ -57,7 +57,7 @@ def test_finished_job_is_not_returned_for_a_new_request(ctx, client):
     h, p = ctx
     push(client, h, rec(p, 'sample', {'sample_id': 'J-1', 'sample_type': 'rock_chip', 'lat': -3.1, 'lon': 32.2}))
     first = client.post('/jobs', json={'project_id': p, 'engine': 'trend2d'}, headers=h).json()
-    assert client.get('/jobs/' + first['id'], headers=h).json()['status'] in ('done', 'rejected', 'failed')
+    assert client.get('/jobs/' + first['id'], headers=h).json()['status'] in ('succeeded', 'failed')
     second = client.post('/jobs', json={'project_id': p, 'engine': 'trend2d'}, headers=h).json()
     assert second['id'] != first['id'] and second['deduplicated'] is False
 
@@ -78,6 +78,35 @@ def test_in_flight_identical_job_is_deduplicated_and_stale_job_expires(ctx, clie
     listing = client.get(f'/projects/{p}/jobs', headers=h)
     assert listing.status_code == 200 and any(j['id'] == jid for j in listing.json())
 
+def test_queued_job_can_be_cancelled_without_worker_overwriting_status(ctx, client, monkeypatch):
+    from app import main
+    h, p = ctx
+    run_queued_job = main.run_job
+    monkeypatch.setattr(main, 'run_job', lambda job_id: None)
+    created = client.post('/jobs', json={'project_id': p, 'engine': 'trend2d'}, headers=h)
+    assert created.status_code == 202
+    jid = created.json()['id']
+
+    cancelled = client.post(f'/jobs/{jid}/cancel', headers=h)
+    assert cancelled.status_code == 200 and cancelled.json()['cancelled'] is True
+    run_queued_job(jid)
+    result = client.get(f'/jobs/{jid}', headers=h).json()
+    assert result['status'] == 'cancelled' and result['result'] is None
+
+def test_running_job_cannot_be_cancelled_as_if_execution_stopped(ctx, client):
+    from app.db import SessionLocal
+    from app.models import Job
+    h, p = ctx
+    db = SessionLocal()
+    try:
+        job = Job(id=str(uuid.uuid4()), project_id=p, engine='trend2d', params_json='{}',
+                  requested_by='x', status='running', started_at=datetime.now(timezone.utc))
+        db.add(job); db.commit(); jid = job.id
+    finally:
+        db.close()
+    response = client.post(f'/jobs/{jid}/cancel', headers=h)
+    assert response.status_code == 409
+    assert client.get(f'/jobs/{jid}', headers=h).json()['status'] == 'running'
 
 def test_oversized_request_gets_413_json_and_security_headers(client):
     r = client.post('/auth/login', content=b'x' * 10, headers={'Content-Length': str(50 * 1024 * 1024), 'Content-Type': 'application/json'})
@@ -133,10 +162,10 @@ def test_resource_job_requires_dip_convention_for_negative_dips(ctx, client):
     params = {'block_size_m': 20, 'search_radius_m': 80, 'composite_length_m': 5, 'bulk_density_t_m3': 2.7}
     job = client.post('/jobs', json={'project_id': p, 'engine': 'resource_block_model', 'params': params}, headers=h).json()
     result = client.get('/jobs/' + job['id'], headers=h).json()
-    assert result['status'] in ('failed', 'rejected') and 'dip' in (result['error'] or '').lower()
+    assert result['status'] == 'failed' and 'dip' in (result['error'] or '').lower()
     ok = client.post('/jobs', json={'project_id': p, 'engine': 'resource_block_model', 'params': {**params, 'dip_convention': 'down_negative'}}, headers=h).json()
     done = client.get('/jobs/' + ok['id'], headers=h).json()
-    assert done['status'] == 'done', done
+    assert done['status'] == 'succeeded', done
     assert done['result']['dip_convention'] == 'down_negative'
 
 

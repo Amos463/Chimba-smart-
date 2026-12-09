@@ -4,7 +4,7 @@ This matrix distinguishes execution requirements from technically acceptable cal
 
 | Engine | Required information | Optional useful information | Units / CRS | Minimum execution requirement | Quality and validation requirements | Real outputs | PWA destination | Status |
 |---|---|---|---|---|---|---|---|---|
-| Trend2D | Valid lat/lon and one assay population | Sample type, assay metadata, QA/QC | WGS84 input; projected XY derived by app | At least 2 valid samples; app requires one consistent g/t sample type | Finite coordinates/grades, one sample type, QA/review | Bearing, regression trend, R², confidence and limitations | Analysis / trend result | Implemented and verified synthetically |
+| Trend2D | Valid lat/lon and one assay population | Sample type, assay metadata, QA/QC | WGS84 input; projected XY derived by app | At least 4 valid samples, 4 distinct locations and a well-conditioned 2D spatial distribution | Finite coordinates/grades, one sample type, near-collinearity rejection, QA/review | Bearing, regression trend, R², confidence, predicted/residual arrays and exploratory trend grid | Analysis / trend surface and sample table | Implemented and verified synthetically |
 | Orientation Mean | Strike and dip observations | Dip direction, kind, confidence, provenance/domain | Degrees | One valid strike/dip pair | 0≤strike≤360, 0≤dip≤90; right-hand-rule consistency | Mean plane strike/dip, source kind, warning | Analysis | Implemented and verified |
 | IDW 2D | Lat/lon and assay grades | Sample type, grid/power settings | g/t; projected metres after app CRS transform | Valid g/t population | Consistent sample type, finite values, spatial coverage | Grid values and masked cells | Analysis grid canvas | Implemented and verified |
 | PyKrige 2-D | Lat/lon and enough valid grades | Variogram/model settings | g/t; projected metres | Existing adapter has minimum-count/domain checks | Spatial distribution, stationarity/variogram review, QA/QC | Kriging grid/result | Analysis grid canvas | Implemented; library and synthetic tests passed |
@@ -28,4 +28,4 @@ This matrix distinguishes execution requirements from technically acceptable cal
 6. builds an input hash over normalized source data,
 7. returns processing counts/warnings and source-linked records.
 
-The Job stores the input hash and engine parameters where execution is available. Missing required fields are rejected or reported, and synthetic assumptions are not represented as field measurements.
+The Job stores the normalized source/engine-prepared input snapshot, input hash, effective engine parameters and validation report when preparation succeeds. Results and snapshots are available through authenticated job routes. Missing required fields are rejected or reported, and synthetic assumptions are not represented as field measurements. See [`ENGINE_OUTPUT_UI_MATRIX.md`](./ENGINE_OUTPUT_UI_MATRIX.md) for per-output UI and export mapping.

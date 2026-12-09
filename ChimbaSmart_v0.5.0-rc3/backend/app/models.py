@@ -78,7 +78,9 @@ class Job(Base):
     __tablename__='jobs'
     id:Mapped[str]=S(primary_key=True); project_id:Mapped[str]=S(index=True); engine:Mapped[str]=S(40); engine_version:Mapped[str|None]=S(40,nullable=True)
     params_json:Mapped[str]=mapped_column(Text,default='{}'); input_hash:Mapped[str|None]=S(64,nullable=True)
-    status:Mapped[str]=S(20,default='queued')  # queued|running|done|rejected|failed
+    input_snapshot_json:Mapped[str|None]=mapped_column(Text,nullable=True)
+    validation_report_json:Mapped[str|None]=mapped_column(Text,nullable=True)
+    status:Mapped[str]=S(20,default='queued')  # queued|running|done|rejected|failed|cancelled
     result_json:Mapped[str|None]=mapped_column(Text,nullable=True); warnings_json:Mapped[str|None]=mapped_column(Text,nullable=True); error:Mapped[str|None]=mapped_column(Text,nullable=True)
     requested_by:Mapped[str]=S(); review_state:Mapped[str]=S(20,default='unreviewed')
     created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=utcnow)

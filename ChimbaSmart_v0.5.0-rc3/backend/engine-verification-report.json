@@ -1,5 +1,5 @@
 {
-  "generated_utc": "2026-12-02T01:00:06Z",
+  "generated_utc": "2026-12-03T11:42:19Z",
   "python": "3.12.11",
   "engines": {
     "trend2d": {
@@ -82,7 +82,7 @@
       "name": "resource_block_model 3-D ordinary kriging (PyKrige)",
       "status": "PASS",
       "detail": "45 blocks, variogram params [0.3536702599507735, 131.76659211525748, 1.786546731110495e-18]",
-      "seconds": 0.64
+      "seconds": 0.42
     },
     {
       "name": "pykrige 2-D ordinary kriging",
@@ -94,43 +94,43 @@
       "name": "gempy from drillhole contacts (derived orientations + stratigraphic order)",
       "status": "PASS",
       "detail": "2 meshes, order ['CONTACT_OVERBURDEN_TO_WASTE', 'CONTACT_WASTE_TO_ORE']",
-      "seconds": 0.96
+      "seconds": 0.82
     },
     {
       "name": "gempy using MEASURED strike/dip from the field",
       "status": "PASS",
       "detail": "2 field orientations, derived fallback=True",
-      "seconds": 0.63
+      "seconds": 0.62
     },
     {
       "name": "gempy explicit surface (library smoke test)",
       "status": "PASS",
       "detail": "ok",
-      "seconds": 0.2
+      "seconds": 0.19
     },
     {
       "name": "loopstructural (Claudius dataset)",
       "status": "PASS",
       "detail": "125 finite values",
-      "seconds": 2.45
+      "seconds": 2.27
     },
     {
       "name": "loopstructural from drillhole contacts + field strike/dip",
       "status": "PASS",
-      "detail": "15 constraints, 512 finite values, 0 surfaces",
+      "detail": "15 constraints, 512 finite values, 2 surfaces",
       "seconds": 0.07
     },
     {
       "name": "pygimli ERT forward simulation",
       "status": "PASS",
       "detail": "forward rhoa=[100.13, 100.13, 100.13]; separate measured inversion case tested",
-      "seconds": 0.17
+      "seconds": 0.14
     },
     {
       "name": "pygimli measured-data ERT inversion",
       "status": "PASS",
-      "detail": "1056 mesh cells; chi2=15.657461496055591; relRMS=12.604166428259811%",
-      "seconds": 1.57
+      "detail": "974 mesh cells; chi2=15.81011767024336; relRMS=12.669189886526045%",
+      "seconds": 1.54
     }
   ]
 }

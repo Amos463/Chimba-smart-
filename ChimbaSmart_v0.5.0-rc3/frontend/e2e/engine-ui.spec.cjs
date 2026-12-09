@@ -144,7 +144,9 @@ test('primary PWA executes real available engines through persisted backend jobs
     await expect(page.locator('#analysisResult')).toContainText(expected,{timeout:240_000});
   }
 
-  await run('trend2d','trend2d — imekamilika');
+  await run('trend2d','Trend 2D ·');
+  await expect(page.locator('#resultMetadata')).toContainText('Input validation: valid');
+  await expect(page.locator('#downloadJobInput')).toBeVisible();
   await run('orientation','Wastani wa mwelekeo');
   await run('idw','IDW');
   await expect(page.locator('#jobGrid')).toBeVisible();

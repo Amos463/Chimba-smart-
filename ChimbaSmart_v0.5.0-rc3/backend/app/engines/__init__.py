@@ -65,6 +65,10 @@ def quick(ds, sample_type=None):
     tr['qa_blocked_sample_count_for_type']=_blocked_count(ds,chosen)
     tr['below_detection_imputed_count']=ds.get('processing_counts',{}).get('below_detection_imputed_count',0)
     tr['warnings']=list(ds.get('processing_warnings',[]))
+    tr['input_sample_points']=[
+        {'sample_id':x['sample_id'],'e':x['e'],'n':x['n'],'grade_gpt':x['grade'],'gps_accuracy_m':x.get('gps_accuracy_m')}
+        for x in rows
+    ]
     if tr.get('ok'):
         tr['direction']=geo.compass(tr['bearing'])
     if any(x.get('assay_status')=='conflicting_or_multiple_assays' for x in ds['samples']):
@@ -87,10 +91,17 @@ class Trend2D(Engine):
         if _blocked_count(ds,chosen) and len(rows)<4:
             errors.append('QA/QC ya batch husika imezuia baadhi ya grades; chagua sampuli zinazostahili au rekebisha QA/QC')
         if len(rows)<4: errors.append('Zinahitajika sampuli huru 4+ za aina moja zenye assay ya g/t')
+        elif not ambiguous:
+            result=geo.trend([(row['e'],row['n']) for row in rows],[row['grade'] for row in rows])
+            if not result.get('ok'): errors.append(result.get('msg','Trend haiwezi kukadiriwa kwa data hii'))
         return errors
     def run(self,ds,p):
         tr=quick(ds,p.get('sample_type'))[0]
-        return {'trend':tr,'crs':ds['crs'],'input_hash':ds['input_hash'],'scope':'surface_samples_only','processing_counts':ds.get('processing_counts',{}),'warnings':list(self.warnings)+ds.get('processing_warnings',[])}
+        surface=tr.get('trend_surface') or {}
+        return {'trend':tr,'x':surface.get('x',[]),'y':surface.get('y',[]),
+                'values':surface.get('values',[]),'crs':ds['crs'],'input_hash':ds['input_hash'],
+                'scope':'surface_samples_only','processing_counts':ds.get('processing_counts',{}),
+                'warnings':list(self.warnings)+ds.get('processing_warnings',[])}
 
 class OrientationMean(Engine):
     name='orientation'; version='1.1'; adapter_ready=True
@@ -120,7 +131,9 @@ class IDW(Engine):
         max_d=float(p.get('max_distance_m') or default_mask_distance(xy))
         out,masked=mask_grid(out,nearest_distance_grid(xy,xs,ys),max_d)
         extra=[f'Maeneo yaliyo zaidi ya {max_d:.0f} m kutoka sampuli yoyote ({masked} cells) yameachwa wazi: hayo ni extrapolation, si interpolation.'] if masked else []
-        return {'method':'IDW','power':power,'sample_type':sample_type,'crs':ds['crs'],'x':xs.tolist(),'y':ys.tolist(),'values':out,'masked_cells':masked,'max_distance_m':max_d,'sample_count':len(pts),'input_hash':ds['input_hash'],'processing_counts':ds.get('processing_counts',{}),'warnings':list(self.warnings)+extra+ds.get('processing_warnings',[])}
+        return {'method':'IDW','power':power,'sample_type':sample_type,'crs':ds['crs'],'x':xs.tolist(),'y':ys.tolist(),'values':out,'masked_cells':masked,'max_distance_m':max_d,'sample_count':len(pts),
+                'sample_points':[{'sample_id':x['sample_id'],'e':x['e'],'n':x['n'],'grade_gpt':x['grade'],'gps_accuracy_m':x.get('gps_accuracy_m')} for x in pts],
+                'input_hash':ds['input_hash'],'processing_counts':ds.get('processing_counts',{}),'warnings':list(self.warnings)+extra+ds.get('processing_warnings',[])}
 
 class DownholeComposite(Engine):
     name='downhole_composite'; version='1.0'; adapter_ready=True
@@ -153,7 +166,13 @@ class DownholeComposite(Engine):
                 grade=weighted/covered if covered>0 and ratio>=coverage else None
                 out.append({'hole_id':hole,'from_m':round(start,4),'to_m':round(stop,4),'length_m':round(stop-start,4),'covered_m':round(covered,4),'coverage':round(ratio,4),'grade':grade,'unit':unit})
                 start=stop
-        return {'method':'length_weighted_downhole_compositing','composite_length_m':length,'minimum_coverage':coverage,'composites':out,'input_hash':ds['input_hash'],'crs':ds['crs'],'warnings':list(ds.get('processing_warnings',[]))}
+        original=[
+            {'hole_id':x['hole_id'],'from_m':x['from_m'],'to_m':x['to_m'],'grade':x['value_num'],'unit':x['unit'],
+             'qa_status':x.get('qa_status'),'qa_role':x.get('qa_role'),'record_uuid':x.get('record_uuid')}
+            for x in ds['intervals'] if x['kind']=='assay'
+        ]
+        return {'method':'length_weighted_downhole_compositing','composite_length_m':length,'minimum_coverage':coverage,
+                'composites':out,'original_intervals':original,'input_hash':ds['input_hash'],'crs':ds['crs'],'warnings':list(ds.get('processing_warnings',[]))}
 
 class PyKrige(Engine):
     name='pykrige'; version='1.1'; requires='pykrige'; adapter_ready=True
@@ -185,7 +204,9 @@ class PyKrige(Engine):
         extra=[]
         if len(pts)<15: extra.append(f'Sampuli {len(pts)} ni chache mno kukadiria variogram kwa uhakika (angalau 15-30 zinapendekezwa); tafsiri kama mwelekeo tu.')
         if masked: extra.append(f'Maeneo yaliyo zaidi ya {max_d:.0f} m kutoka sampuli yoyote ({masked} cells) yameachwa wazi.')
-        return {'method':'ordinary_kriging','sample_type':sample_type,'variogram_model':model,'crs':ds['crs'],'x':gx.tolist(),'y':gy.tolist(),'values':values,'variance':variance,'masked_cells':masked,'max_distance_m':max_d,'sample_count':len(pts),'input_hash':ds['input_hash'],'processing_counts':ds.get('processing_counts',{}),'warnings':list(self.warnings)+extra+ds.get('processing_warnings',[])}
+        return {'method':'ordinary_kriging','sample_type':sample_type,'variogram_model':model,'crs':ds['crs'],'x':gx.tolist(),'y':gy.tolist(),'values':values,'variance':variance,'masked_cells':masked,'max_distance_m':max_d,'sample_count':len(pts),
+                'sample_points':[{'sample_id':x['sample_id'],'e':x['e'],'n':x['n'],'grade_gpt':x['grade'],'gps_accuracy_m':x.get('gps_accuracy_m')} for x in pts],
+                'input_hash':ds['input_hash'],'processing_counts':ds.get('processing_counts',{}),'warnings':list(self.warnings)+extra+ds.get('processing_warnings',[])}
 
 class GemPyModel(Engine):
     name='gempy'; version='2026.0.3'; requires='gempy'; adapter_ready=True
@@ -323,7 +344,8 @@ class LoopStructuralModel(Engine):
         xx,yy,zz=np.meshgrid(xs,ys,zs,indexing='ij')
         xyz=np.column_stack((xx.ravel(),yy.ravel(),zz.ravel()))
         values=model.evaluate_feature_value(feature_name,xyz,scale=False)
-        finite=np.isfinite(np.asarray(values))
+        values=np.asarray(values,dtype=float).reshape((grid_size,grid_size,grid_size))
+        finite=np.isfinite(values)
         if not bool(finite.any()): raise RuntimeError('LoopStructural returned no finite model values')
         surface_meshes=[]
         total_vertices=total_triangles=0
@@ -352,10 +374,11 @@ class LoopStructuralModel(Engine):
         return {
             'method':'loopstructural_implicit_foliation','engine':'LoopStructural','engine_version':'1.12.0',
             'feature_name':feature_name,'extent':[origin.tolist(),maximum.tolist()],
-            'grid_size':grid_size,'crs':ds['crs'],'input_hash':ds['input_hash'],
-            'values':np.asarray(values).reshape((grid_size,grid_size,grid_size)).tolist(),
+            'grid_size':grid_size,'x':xs.tolist(),'y':ys.tolist(),'z':zs.tolist(),
+            'crs':ds['crs'],'input_hash':ds['input_hash'],
+            'values':[[[float(value) if np.isfinite(value) else None for value in row] for row in plane] for plane in values],
             'surface_meshes':surface_meshes,'surface_mesh_count':len(surface_meshes),
-            'finite_value_count':int(finite.sum()),'warnings':warnings,
+            'finite_value_count':int(finite.sum()),'no_data_value_count':int(values.size-finite.sum()),'warnings':warnings,
         }
 
 class PyGIMLiERT(Engine):

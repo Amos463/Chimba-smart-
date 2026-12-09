@@ -1,0 +1,108 @@
+INFO:     Started server process [24705]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:35082 - "GET /ready HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38146 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38146 - "GET /style.css HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38158 - "GET /capacitor-bridge.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38166 - "GET /app.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /field-workflows.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /sw.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET / HTTP/1.1" 304 Not Modified
+INFO:     127.0.0.1:38166 - "GET /field-workflows.js HTTP/1.1" 304 Not Modified
+INFO:     127.0.0.1:38178 - "GET /app.js HTTP/1.1" 304 Not Modified
+INFO:     127.0.0.1:38178 - "GET /capacitor-bridge.js HTTP/1.1" 304 Not Modified
+INFO:     127.0.0.1:38158 - "GET /style.css HTTP/1.1" 304 Not Modified
+INFO:     127.0.0.1:38178 - "GET /icon.svg HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38166 - "GET /manifest.json HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38166 - "GET /icon-192.png HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /icon-512.png HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "POST /auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /projects HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "POST /projects HTTP/1.1" 201 Created
+INFO:     127.0.0.1:38178 - "GET /projects HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /sync/pull?project_id=f0b3f361-8b6f-4723-8108-91e8daa45851&cursor=0&limit=200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /projects/f0b3f361-8b6f-4723-8108-91e8daa45851/conflicts HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /projects/f0b3f361-8b6f-4723-8108-91e8daa45851/analysis HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /projects/f0b3f361-8b6f-4723-8108-91e8daa45851/conflicts HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38166 - "GET /projects/f0b3f361-8b6f-4723-8108-91e8daa45851/samples HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38166 - "PATCH /projects/f0b3f361-8b6f-4723-8108-91e8daa45851/metadata HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38166 - "POST /sync/push HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38166 - "GET /projects/f0b3f361-8b6f-4723-8108-91e8daa45851/analysis HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38166 - "POST /sync/push HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38166 - "GET /projects/f0b3f361-8b6f-4723-8108-91e8daa45851/jobs?limit=6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /projects/f0b3f361-8b6f-4723-8108-91e8daa45851/geology-data HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /projects/f0b3f361-8b6f-4723-8108-91e8daa45851/analysis HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "POST /jobs HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:38178 - "GET /jobs/9650eea1-aa29-496c-aeb6-36d09b844dbe HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /jobs/9650eea1-aa29-496c-aeb6-36d09b844dbe HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /projects/f0b3f361-8b6f-4723-8108-91e8daa45851/jobs?limit=6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "POST /jobs HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:38178 - "GET /jobs/57165de3-4821-4212-b107-44c086ddcd88 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /jobs/57165de3-4821-4212-b107-44c086ddcd88 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /projects/f0b3f361-8b6f-4723-8108-91e8daa45851/jobs?limit=6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /projects/f0b3f361-8b6f-4723-8108-91e8daa45851/analysis HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "POST /jobs HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:38178 - "GET /jobs/973094fb-b036-49af-a056-9b5bdcdff0b1 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /jobs/973094fb-b036-49af-a056-9b5bdcdff0b1 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /projects/f0b3f361-8b6f-4723-8108-91e8daa45851/jobs?limit=6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /projects/f0b3f361-8b6f-4723-8108-91e8daa45851/analysis HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "POST /jobs HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:38178 - "GET /jobs/ee01fa60-2481-4233-879e-958b1600d2b6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /jobs/ee01fa60-2481-4233-879e-958b1600d2b6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /projects/f0b3f361-8b6f-4723-8108-91e8daa45851/jobs?limit=6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "POST /jobs HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:38178 - "GET /jobs/e214952e-d602-49a3-a07c-8b54a41c550b HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /projects/f0b3f361-8b6f-4723-8108-91e8daa45851/jobs?limit=6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "POST /jobs HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:38178 - "GET /jobs/77403d99-ccfb-4bc4-9651-fe45213faafe HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /jobs/77403d99-ccfb-4bc4-9651-fe45213faafe HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /projects/f0b3f361-8b6f-4723-8108-91e8daa45851/jobs?limit=6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /jobs/77403d99-ccfb-4bc4-9651-fe45213faafe/report.pdf HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "POST /jobs HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:38178 - "GET /jobs/dde65824-c891-4799-9b3b-9f05b2becc91 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /jobs/dde65824-c891-4799-9b3b-9f05b2becc91 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /jobs/dde65824-c891-4799-9b3b-9f05b2becc91 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /jobs/dde65824-c891-4799-9b3b-9f05b2becc91 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /jobs/dde65824-c891-4799-9b3b-9f05b2becc91 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /jobs/dde65824-c891-4799-9b3b-9f05b2becc91 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /jobs/dde65824-c891-4799-9b3b-9f05b2becc91 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /projects/f0b3f361-8b6f-4723-8108-91e8daa45851/jobs?limit=6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "POST /jobs HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:38178 - "GET /jobs/6ff88e49-2758-4fe1-b58f-b8d40f4391cf HTTP/1.1" 200 OK
+Setting Backend To: AvailableBackends.numpy
+Setting Backend To: AvailableBackends.numpy
+INFO:     127.0.0.1:38178 - "GET /jobs/6ff88e49-2758-4fe1-b58f-b8d40f4391cf HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /jobs/6ff88e49-2758-4fe1-b58f-b8d40f4391cf HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /projects/f0b3f361-8b6f-4723-8108-91e8daa45851/jobs?limit=6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "POST /jobs HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:38178 - "GET /jobs/27fd7399-a327-4693-95b1-7d3567eb7248 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /jobs/27fd7399-a327-4693-95b1-7d3567eb7248 HTTP/1.1" 200 OK
+WARNING: 2026-12-03 11:43:16,520: geological_model.py:609 -- deprecated method. Model data can now be set using the data attribute
+2026-12-03 11:43:16,521 | loop_interpolation._discrete_interpolator | INFO     | Creating discrete interpolator with 11760 degrees of freedom
+2026-12-03 11:43:16,537 | loop_interpolation._discrete_interpolator | INFO     | Resetting interpolation constraints
+INFO:     127.0.0.1:38178 - "GET /jobs/27fd7399-a327-4693-95b1-7d3567eb7248 HTTP/1.1" 200 OK
+2026-12-03 11:43:16,584 | loop_interpolation._discrete_interpolator | INFO     | Interpolation matrix is 95440 x 19200
+2026-12-03 11:43:16,588 | loop_interpolation._discrete_interpolator | INFO     | Adding ridge regularisation to interpolation matrix
+2026-12-03 11:43:16,634 | loop_interpolation._discrete_interpolator | INFO     | Solving using cg
+2026-12-03 11:43:16,634 | loop_interpolation._discrete_interpolator | INFO     | Solver kwargs: {'atol': np.float64(1.0893262725556269e-08), 'rtol': 1e-08}
+INFO:     127.0.0.1:38178 - "GET /jobs/27fd7399-a327-4693-95b1-7d3567eb7248 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /jobs/27fd7399-a327-4693-95b1-7d3567eb7248 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /jobs/27fd7399-a327-4693-95b1-7d3567eb7248 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /projects/f0b3f361-8b6f-4723-8108-91e8daa45851/jobs?limit=6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /projects/f0b3f361-8b6f-4723-8108-91e8daa45851/geology-data HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "POST /jobs HTTP/1.1" 202 Accepted
+INFO:     127.0.0.1:38178 - "GET /jobs/1dc6c600-f7db-4464-b1f4-8bd72a2ff719 HTTP/1.1" 200 OK
+03/12/26 - 11:43:20 - pyGIMLi - [0;32;49mINFO[0m - Save RVector binary
+03/12/26 - 11:43:20 - pyGIMLi - [0;32;49mINFO[0m - Cache stored: /home/vscode/.cache/pygimli/8397988832275877074
+03/12/26 - 11:43:20 - pyGIMLi - [0;32;49mINFO[0m - Found 3 regions.
+03/12/26 - 11:43:20 - pyGIMLi - [0;32;49mINFO[0m - Region with smallest marker set to background (marker=1)
+03/12/26 - 11:43:20 - pyGIMLi - [0;32;49mINFO[0m - Creating forward mesh from region infos.
+03/12/26 - 11:43:20 - pyGIMLi - [0;32;49mINFO[0m - Creating refined mesh (H2) to solve forward task.
+03/12/26 - 11:43:20 - pyGIMLi - [0;32;49mINFO[0m - Mesh for forward task: Mesh: Nodes: 2773 Cells: 5296 Boundaries: 4096
+03/12/26 - 11:43:20 - pyGIMLi - [0;32;49mINFO[0m - Use median(data values)=100.0
+
+
+INFO:     127.0.0.1:38178 - "GET /jobs/1dc6c600-f7db-4464-b1f4-8bd72a2ff719 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38178 - "GET /projects/f0b3f361-8b6f-4723-8108-91e8daa45851/jobs?limit=6 HTTP/1.1" 200 OK
