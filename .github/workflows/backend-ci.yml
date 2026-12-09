@@ -282,7 +282,7 @@ jobs:
           while time.monotonic()<deadline:
               result=request("/jobs/"+job["id"],token=token)
               if result["status"] not in ("queued","running"):
-                  assert result["status"]=="done", result
+                  assert result["status"]=="succeeded", result
                   assert result["result"]["plane"], result
                   print("API → PostgreSQL → Redis/RQ worker → persisted job result: PASS")
                   break
